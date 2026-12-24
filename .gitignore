@@ -1,0 +1,8 @@
+/build/
+/dist/
+/out/
+*.user
+.vs/
+__pycache__/
+profile.ini
+*.log

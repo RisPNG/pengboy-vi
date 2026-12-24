@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.png binary
+*.lib binary
+SDK/** linguist-vendored
+src/catalog.inc linguist-generated

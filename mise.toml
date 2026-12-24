@@ -1,0 +1,25 @@
+[tools]
+cmake = "4.3.2"
+python = "3.11.14"
+powershell = "7.6.9"
+
+[tasks.version]
+run = "mise exec -- python packaging/version.py"
+
+[tasks.bump]
+run = "mise exec -- python packaging/version.py --bump"
+
+[tasks.configure]
+run = 'cmake -S . -B build -G "Visual Studio 17 2022" -A x64'
+
+[tasks.build]
+depends = ["configure"]
+run = "cmake --build build --config Release --parallel 2"
+
+[tasks.test]
+depends = ["build"]
+run = "ctest --test-dir build -C Release --output-on-failure"
+
+[tasks.package]
+depends = ["test"]
+run = "cpack --config build/CPackConfig.cmake -C Release -B dist"

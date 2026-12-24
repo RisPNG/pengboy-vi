@@ -1,0 +1,261 @@
+# Peng Boy reference
+
+[Installation](../README.md#install) / [Controls](#controls) / [Appearance](#appearance) / [Gameplay](#gameplay) / [Troubleshooting](#troubleshooting) / [Build](#build-and-test) / [Release](#release-a-version)
+
+Peng Boy is a Windows x64 ViceHook plugin for the Xbox Series 1.0.2.1 build of GTA VI. The game keeps running while the menu is open. The keyboard and mouse control the menu. Your controller still controls the game.
+
+## Install, update, or remove
+
+Follow the [installation steps](../README.md#install) with the game closed. The release ZIP contains the plugin, artwork, notices, documentation, installer, and corresponding source. The GitHub source archives require a build.
+
+The installer checks the Windows x64 ViceHook 0.29.2 DLL against its SHA-256, copies the plugin and its files, and verifies the copies. It saves replaced files in a dated directory under `PengBoy backups` beside `mods`. If the previous installation uses `VictoryTrainer.asi`, the installer moves that file to the backup and copies its profile only if Peng Boy has none.
+
+| Path relative to the runtime | Purpose |
+| --- | --- |
+| `mods\ViceHook.dll` | Required loader |
+| `mods\PengBoy.asi` | The trainer |
+| `mods\PengBoy\assets` | Plush icons and keyboard and mouse prompts |
+| `mods\PengBoy\profile.ini` | Preferences, shortcuts, saved locations, and looks for both leads |
+| `mods\ViceHook.log` | Loader messages and the Peng Boy version |
+
+To start with default preferences, close the game and rename `profile.ini`. To disable the plugin, rename `PengBoy.asi` to `PengBoy.asi.disabled`. To remove it, keep a copy of your profile, then remove the plugin and its `PengBoy` directory. Other plugins may still need ViceHook.
+
+Loading an earlier save can undo game progress. Active locks in the trainer profile apply again when that save loads. Release them first if you want the appearance, money, or other values in the earlier save.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| Tap F2 | Open or close Peng Boy |
+| Hold F2 for 0.65 seconds | Open the menu at the top left or reset its position on the current page |
+| Drag the title bar | Save a new position when you release the mouse, even across the screen edge |
+| Left click | Select, confirm, or use the arrows beside a value |
+| Right click | Go back or cancel |
+| Wheel or scrollbar | Browse the list |
+| Middle click | Manage an action's shortcut |
+| F3 | Use the vehicle action shown in the lower right |
+| F4 | Release the wanted lock and clear the pursuit and heat for both loaded leads |
+| Print Screen | Use Windows screenshot controls with the menu open. Win+Shift+S also works as a Windows shortcut |
+| Backtick (`` ` ``) | Open ViceHook's console |
+| Up or Down | Move through a list |
+| Left or Right | Adjust a value or turn a page |
+| Page Up or Page Down | Jump by a page |
+| Enter | Select or confirm |
+| Esc or Backspace | Back or cancel |
+| Ctrl+F | Search the current page. Type a query and press Enter to browse the results |
+| Tab | Manage the highlighted action's keyboard shortcut |
+
+Closing Peng Boy returns mouse look to the game. If you had already used **F6** to release the mouse, press it again in free roam to recapture it. Peng Boy leaves this preference alone. After closing the menu, look for `[PengBoy] Mouse look released` in `mods\ViceHook.log` to see the number of raw mouse messages the menu suppressed.
+
+The first time you open Peng Boy it sits at the top left. Your next session uses the last position you saved. Hold **F2** if the panel is partly or completely offscreen. This resets its position without changing your other settings.
+
+Click the magnifying glass to search. Use the on-screen keys or type with your keyboard, then click a result or **Show results**. A right chevron opens a submenu, including rows that show a lock or balance. The money editor has its own keypad. To assign a key with the mouse, middle-click the action, choose the modifiers, then click a character. Ctrl starts selected. Click **Numpad** to pick a number from the numeric keypad. Click **Remove shortcut** and confirm to delete a binding.
+
+On Windows, Print Screen is reserved while the menu is open. If the game stays in front and the clipboard stays unchanged, Peng Boy requests the Snipping Tool toolbar through the installed Windows app alias. Under Wine, use the host desktop screenshot tool.
+
+Open **Shortcuts** to review fixed and assigned keys. Use Ctrl+F there to find a key or an action. Select **Assign a shortcut** to browse actions, or highlight one anywhere in the trainer and press Tab. Press Ctrl or Shift together with a letter or number, or use a numpad digit. To remove an existing shortcut, press Tab again and Enter, or press Delete. Esc cancels. A shortcut runs with the menu closed. Avoid combinations you already use while playing. The trainer checks registered ViceHook conflicts. Function keys are reserved. The game still uses F5 for temporary on-foot controls.
+
+The trainer ignores controller buttons and previous controller assignments. Save-changing bulk actions and transfers still require confirmation in the menu.
+
+### Quick actions
+
+With the menu closed, small keyboard prompts appear above the lower-right HUD when an action is available. They stay out of the way during character changes, fades, and autosaves.
+
+- **F3 on foot** looks within 5 metres of a vehicle's centre. It checks stopped or slow vehicles on the ground (up to 1 m/s). Locked doors, a player-specific lock, or a blocked ignition qualify, including on scripted event vehicles. Recognised personal vehicles skip the unlock prompt. Face the car you want. F3 favours the eligible vehicle closest to your direction within 45 degrees either side. Distance breaks ties. If you face away from every candidate, the nearest eligible vehicle wins. If a car is on its side or roof, F3 sets it upright first. Press F3 again if it is locked.
+- **Unlock & clear security** releases the doors, immobiliser, and hotwire requirement, silences the alarm, clears vehicle theft and wanted flags, and removes known trackers. Peng Boy rechecks that same vehicle as you enter it within the next minute. Start the engine normally. Damage, fuel, and the current police search stay unchanged.
+- **F3 inside a vehicle** offers **Remove security** to the driver for a stolen vehicle or blocked ignition. An ordinary alarm, door lock, or installed tracker alone no longer brings it up. The trainer remembers vehicles identified by their personal map marker, even when the marker disappears while driving. While seated, the driver prompt also skips non-stolen scripted vehicles. You can still flip an overturned personal car or deliberately run **Vehicles > Remove vehicle security**. An unmarked personal car can be hard to identify.
+- **F4** and **Player > Wanted level > Clear wanted & heat** release the wanted lock and clear the pursuit, search, and police recognition. Peng Boy checks both loaded leads and watches for delayed records for 2.5 seconds. It reports remaining activity or unreadable records. An absent partner has no accessible live heat records. A mission can start a new search.
+
+### Wanted level and missions
+
+Select **Player > Wanted level**. Use the arrows on **Set wanted level** to choose 0 through 6, then select the row to apply. Adjusting a locked target applies it immediately. Six stars raises the normal five-star ceiling for that chase. The game can still restrict police activity.
+
+**Lock wanted level** cycles through **Off**, **Soft**, and **Hard**. Zero prevents new stars. Higher settings keep the police in pursuit and cap the stars at your selection. Soft gives the story control during detected missions. Hard keeps applying during playable mission sections and can prevent objectives such as losing the police. Choose Off to release the lock and let an existing chase run normally. Use F4 to end it.
+
+Soft and **Time & weather > Clock > System** wait for ViceHook to report that the story is running normally. Both pause when the story runner stops, enters a transition, or cannot be read, and resume when the runner is ticking again. This is a signal from the game, so a scripted event that leaves the runner ticking can still override a setting or need manual intervention.
+
+### Camera and screen edges
+
+- **Player > Recover camera** is a one-time action for a view stuck after a scene. Use it once you are back in free roam. It releases a rendering script camera and streaming focus, briefly requests third person on foot, then checks the view after giving control back. It leaves movement, collision, and vehicle view preferences alone. It can interrupt scripted shots if used during a scene. If another mod keeps forcing first person, switch that off first. Press **Tab** on the row to bind a key you can use when the gameplay camera is stuck.
+- **Player > Remove vignette** stores a preference in the trainer profile. VODKA reads picture settings at startup. If your launcher reads `noVignette`, restart after changing the setting. Otherwise, open **F10 > Picture**, turn off **Vignette**, **Dark screen edges**, and **Aim and speed vignette**, then restart the game. If the edges show square blocks, restore those settings and restart.
+
+Peng Boy checks the environment variables supplied at launch. **On (restart)** or **Off (restart)** means the saved preference differs from the values the plugin detected. If you set the options through F10 alone, the label can still show a pending restart. For a custom PowerShell launcher, put this after its environment setup and before starting VODKA. Set `$runtime` to the folder containing `mods`. Each new launch should start with your usual picture settings.
+
+```powershell
+$profilePath = Join-Path $runtime 'mods\PengBoy\profile.ini'
+if ((Test-Path -LiteralPath $profilePath) -and (Select-String -LiteralPath $profilePath -Pattern '^noVignette=1$' -Quiet)) {
+    $env:LARP_VIGNETTE = '0'
+    $env:LARP_DARK_EDGES = '0'
+    $env:LARP_AIM_VIGNETTE = '0'
+}
+```
+
+## Appearance
+
+### Save or load a whole look
+
+In free roam, play as the character you want to save. Open **F2 > Appearance > Jason** or **Lucia**. Wait for the full look to load. Each lead has two separate slots. Saving requires confirmation. Use Tab on either load action to bind a shortcut.
+
+- **Save whole look** records the face, blend strength, tone, hairstyle, colour, available body controls, size, and their locks. **Load whole look** preserves the current outfit and clothing lock.
+- **Save whole look + clothing** adds the worn clothes and supported accessories, including their asset keys and the clothing lock. **Load whole look + clothing** restores the combined selection. The slot stores how clothes look on the character. It cannot restore ownership of a wardrobe item.
+
+Open **Clothing > Lock clothing** to keep an outfit across redresses and character switches. The first use captures what the character wears. For a different outfit, release the lock, change clothes and confirm **Save current** before locking again. **Reapply saved** loads the selection once. **Restore original** releases the lock and recalls the first outfit seen in this session. Clothing is applied as pieces finish streaming. Extra clothing comes off only once the saved pieces are present. Equipment such as armor, holsters, and parachutes is excluded.
+
+Whole looks and working choices share your private trainer profile across game saves and restarts. When you load a slot for the other lead, switch to that character to finish applying it. Active locks keep applying their selected parts. Unlocked parts can change with the story. **Capture current look** updates the active working choices and leaves the slots alone.
+
+### Edit a look
+
+1. Open **Appearance > Lucia > Hair > Choose hairstyle**. Press Ctrl+F and type **Messy Ponytail**. Press Enter to finish searching, then select **Messy Ponytail & Bangs**. Choose a colour under **Choose hair color** if you want one. Enable **Lock Hair**.
+2. Open **Lucia > Face > Face features**. Search for **Kat** or **Swamp Witch**, select the name and wait for a close-up in free roam. Adjust **Feature strength** with Left and Right in steps of 5%. Enable **Lock Face** after checking expressions in daylight. This keeps the story head, hair, and skin. **Contours** means the meshes use different layouts and the transfer approximates the face. It can look different from WorldSmith. A failed transfer never substitutes a full head.
+3. **Skin tone > Lighten / darken** adjusts the skin in 5% steps. Positive values lighten it. Press Enter to remove the adjustment. **Choose skin tone** selects a skin item instead. The colour chips are approximate. **Lock Tone** holds the selected method. The colour blend can look different from the same number in WorldSmith.
+4. Under **Body**, choose **Muscle presets** and **Body fat presets** independently. Each works from the original controls observed this session. Picking **Athletic** twice gives the same result. Choosing **Original** in one group leaves the other group alone. Fine-tune individual sliders in **Body controls** with Left and Right. Enter returns a slider to its original value. Choose **Lock Body** to hold your edits. **Save current** includes all available sliders.
+5. **Body > Player size** scales height and width together for the active lead. Left and Right adjust in 1% steps. Enter returns to natural size. This preference stays active independently of **Lock Body**. The range starts at the character's natural size and ends at 133% of that size or 125% of a standard body, whichever comes first. Extreme sizes can clip through vehicles or props.
+6. **Save current** captures the equipped item or body values. A selected face transfer or numerical tone stays saved. **Reapply saved** applies it once. The text on this row shows its status. **Restore original** releases the lock and attempts to undo the effect or return to the first value seen this session. Your saved choice stays available.
+
+**Head item** replaces the whole head piece and can change the colour at the neck. To go back to face shaping, choose **Use original head**, let the game put it back, then select the donor under **Face features** again.
+
+Face transfer and numerical tone support the VODKA 0.9.0 and 0.9.1 renderers. Face transfer loads a hidden donor briefly, copies compatible facial geometry in memory and removes the donor. The plugin checks the character, mesh, and renderer before each update. Numerical tone uses additional colour layers in memory. If **Unavailable** or **Renderer unavailable** persists, leave that lock off. Check the log and try **Reapply saved** in free roam once loading finishes. Both effects leave game files intact.
+
+The plugin checks the active character, the other lead, and matching actors dressed by the game. It checks for the selected item before removing another item in the same slot. It checks hair and dye before face geometry. A transferred hair lock without a saved item learns the first stable salon style on the active lead. A clothing lock can replace a required mission uniform. Release it for dress-code objectives. Reapplying a change can take time while assets stream. A pre-rendered sequence, different model, hat variant, animation, or script that keeps replacing the same piece can still look different. A lock cannot edit a recorded scene.
+
+## Gameplay
+
+- **Player > Full health** refills health after nonlethal damage. **Invincible** independently blocks damage. **Effect targets** defaults to **Both leads** for player assists and Fun bullets when the other lead is present. **Player only** limits these effects to the controlled lead. Stamina, focus, and reserve ammo update separately for each supported character. Focus needs the game to expose an enabled ability. Infinite reserve ammo keeps the current magazine and normal reloads.
+- **Relationship & professionalism** has one shared relationship target and separate criminal profiles. Set the profile and enable the lock for each character. If the story blocks changes, the menu waits.
+- **Vehicles** services the vehicle you are in or the nearest vehicle within 12 metres. Repair also cleans it. **Unlock** releases the doors and ignition only. **Remove vehicle security** performs the full cleanup described above. Choose a vehicle to spawn it in front of you. The speedometer supports km/h, mph, or both and a choice of corners.
+- **Auto-fit nitrous** adds a temporary Nitrous Boost kit when you enter a vehicle with a free boost slot. It leaves existing equipment, including KERS, in place. If the slot is occupied or the kit cannot supply nitrous, Peng Boy requests temporary capacity. Some vehicle types may ignore boost. Exit or turn off the option before customising the vehicle. **Infinite nitrous** keeps the charge full. Used alone, it can also supply temporary capacity to cars while you drive. Accelerate and press L3 or your keyboard horn key to boost.
+- **Weapons & inventory > Fun bullets > Multiplier** starts at **1x**. It counts the original round. **2x** adds one round and triggers the selected effect twice. **10x** adds nine rounds and triggers it ten times. Peng Boy submits the extra rounds and impact effects in the update that detects the shot. Extra rounds use the current weapon's base damage without spending more ammo. Shotguns use the damage of one pellet per extra round. Unlisted weapons use 23, the ES9 value. Attachments, range, spread, and overlapping hits can change the result. A higher multiplier does not guarantee the same increase in damage. Older profiles start at 1x. Normal disables the multiplier.
+- **Fire** creates one full Molotov impact per round. A car can catch fire even at 1x. Explosion, Water, and Firework repeat at the hit. Each Airstrike calls five blasts. Delete people removes only the targeted ambient pedestrian and skips mission characters and both leads.
+- **Vehicle cannon** picks random vehicles from the full game catalogue, including aircraft, boats, trailers, and trains. Each model appears at most once per volley. You can select it before spawning anything. **Spawn last vehicle** still uses your last manual selection. With a gun drawn, the cannon prepares the next group. The first vehicle starts by your weapon. The others launch alongside or above it, all aimed at the point under the crosshair when you fired, or along your aim in open space. The game handles gravity and collisions, even right in front of you. Firing before loading finishes can delay a launch. Large groups can slow the game down.
+- Your shot uses the first hit under the crosshair. An AI partner uses their combat target. **Minimum range** skips nearby impacts except for Vehicle cannon. **Time between effects** sets the minimum interval between triggering shots for each lead. It adds no delay inside a shot. Vehicle cannon waits at least 1.2 seconds between groups. Opening the menu, changing modes, or switching characters cancels a group that is still loading.
+- **Time & weather** offers Story, Hold, and System. System follows your PC clock to the minute outside detected missions. Hold enforces the chosen time. Apply once changes the time and returns control to the story. Story weather releases the persistent weather choice.
+- **Money** shows the game's reported balance. Set a target with digits, or use Left and Right to choose a place and Up and Down to adjust the amount. Confirm the target, then confirm the transaction. The wallet supports increases, decreases, and exact locks per character. A lower wallet target removes cash. The stash and BuckMe support deposits and a minimum balance. Open the BuckMe account in the story first. Family Savings is read-only. A declined or unconfirmed transaction stops the lock.
+- **Wardrobe & map** changes the current save. Finish shopping tutorials first. Unlocking everything before a required purchase can block that objective. Unlock for one character, wait for the checked count, then switch to the other character and repeat. The game decides which items it accepts. The map sweep updates discovery gradually and does not complete missions.
+- **Take off current outfit** releases the active character's clothing lock, keeps base layers and leaves ownership alone. Use **Appearance > Jason or Lucia > Clothing > Restore original** to return to the first outfit seen this session.
+- **Remove unworn clothing** is a separate ownership change that requires confirmation. It checks both the current outfit and the wardrobe's equipped flags before removing items. It stops if the outfit cannot be read. Salon styles, body records, armor, inventory outside the wardrobe, and the other character's items are excluded. The game can refuse or restore items. Make a separate game save first and wear the outfit you want to keep before cleanup. **Stop wardrobe changes** cancels pending work and leaves finished changes in place.
+
+## Weapons and inventory
+
+Open **F2 > Weapons & inventory** in free roam. Make a separate manual save before changing inventory, especially story items. Removing an item can affect missions. Giving a key or a collectible does not necessarily advance its mission or register a discovery.
+
+- Pick **Give a weapon** or **Remove a weapon** for guns, melee weapons, and throwables. Choose the exact model. Removal targets one copy on the active character and can also remove its attachments.
+- Open **Give an item** or **Remove an item**. Use **Ctrl+F** here to search all categories. Try **Zombix**, **Key Cloner**, **Slim Jim**, or **Parachute**. Press Enter to finish typing, then select a result. Inside a category the search stays within it.
+- **Item quantity** accepts 1 to 24 for health items, food, drinks, and supplies. Other items are given one at a time. The game limits what fits. Check the reported count after a change. Removing an item targets a whole stack. Shared items can affect both characters.
+- **Body armor** equips or refills armor when given. Removing it takes off the trainer's vest or clears protection if no vest is worn. The vest stays in the wardrobe.
+- For removals and sensitive grants, select the item, then click **Confirm** on its row or in the footer, or press Enter again. Wait for the updated count. For example, removing your only parachute changes **Have 1** to **Have 0** for your current character. The game may refuse a change or restore an item it manages. Use the wardrobe page for clothes, hairstyles, and other cosmetics.
+
+## Teleport
+
+Open **F2 > Teleport** on foot or in the driver's seat. Your vehicle travels with you when driving. Avoid jumps during missions. A move can place you near an obstacle or above a drop.
+
+- Select **Distance**, type 1 to 10,000 metres and press Enter. You can also use the arrows. Select forward, backward, left, or right relative to the character or vehicle, a compass direction, up or down. For example, set **Distance** to 10 and choose **Right** to move ten meters to your right.
+- Place a map pin and select **Teleport to waypoint**. Waypoint jumps and horizontal trips over 25 metres look for the ground and reject detected water. Short moves and saved locations preserve height when possible. The trainer waits for collision data and attempts to return to the starting point if the landing fails.
+- Choose **Saved locations**, select a slot and confirm **Save current location**. **Rename location** lets you enter a name with the keyboard or mouse. Use **Teleport here** to return with the saved heading. Confirm **Delete location** to clear a slot. The slots are shared across both leads and persist across saves and restarts in your profile.
+- **Return to previous location** goes to the start of your last successful jump. This history clears when you switch leads, reset effects, or close the game. Press **Tab** on a direction, waypoint, return, or **Teleport here** to bind a shortcut. A slot shortcut follows that slot when you replace its destination.
+
+## Reset all effects
+
+Choose **F2 > Settings > Reset all effects** and confirm. If you also changed VODKA picture settings, restore them and restart. The reset releases the camera and switches off Peng Boy's player and vehicle assists, Fun Bullets, clock and weather overrides, money locks, wanted level locks, relationship and professionalism holds, and both characters' appearance locks. It returns player size to normal and stops queued actions, wardrobe batches, and map sweeps. Both slots for each character, saved locations, shortcut assignments, menu position, and money targets stay saved.
+
+The reset releases control to the game. It cannot reverse completed transactions, discoveries, or unlocks. Equipped pieces and body values may remain visible until the game changes them. Loading a saved look restores the locks and size stored in that slot.
+
+## One-time transfer from an older WorldSmith installation
+
+This optional import reads the old AppData and mods folders. The source distribution includes `packaging/Move-WorldSmith.ps1` for a one-time transfer from WorldSmith 2026.12.21. Use PowerShell 7.2 or later with the game closed and before creating a Peng Boy profile. Provide `-GameDirectory` and a new `-BackupDirectory`. Optional `-LuciaLook` and `-JasonLook` take Outfit & Body Manager JSON files for hair and hair colour. Start with `-WhatIf`. The transfer backs up both WorldSmith settings files, moves supported settings to Peng Boy and turns off the corresponding WorldSmith locks. Both money locks are cleared. No balance is set. Existing presets and game saves stay in place.
+
+Run this preview from the source root after installing the plugin and before opening the game. Replace both paths. If the preview lists the intended files, repeat the command without `-WhatIf`.
+
+```powershell
+.\packaging\Move-WorldSmith.ps1 -GameDirectory 'D:\Games\Victory\Build' -BackupDirectory 'D:\Backups\WorldSmith' -WhatIf
+```
+
+To undo the transfer, close the game, disable Peng Boy and keep a copy of the current profiles. Restore `worldsmith/settings.txt` from the backup to `%LOCALAPPDATA%/worldsmith/settings.txt` and `mods/worldsmith/settings.txt` to the matching path in the runtime folder. This also restores the old money lock preferences. To keep those locks off, set `lock_money=0` in the restored user settings before launching.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| F2 does nothing | Confirm that the runtime you started has both `mods\ViceHook.dll` and `mods\PengBoy.asi`. Open `mods\ViceHook.log` and look for the `[PengBoy]` version line. Hold F2 to reset the menu position. |
+| The menu says **GAME CHANGES OFF** | ViceHook reported an unsupported game version. Check the game build before making changes. |
+| A face or tone stays unavailable | Use a supported renderer and let the character finish loading in free roam. Check **Reapply saved** before enabling a lock. |
+| A mission stalls | Release clothing and wanted locks and give the story control over the clock. If you already changed an item required by the mission, return to a separate save. |
+| The mouse moves after closing the menu but the camera stays still | In VODKA, press F6 in free roam to capture the mouse again. |
+| A picture setting still says **(restart)** | Check the [startup settings](#camera-and-screen-edges) and restart the runtime. |
+
+For a [bug report](https://github.com/RisPNG/pengboy-vi/issues), include the version in **Settings > Profile**, the game and loader versions, and the steps that reproduce it. If a log helps, share the relevant lines after removing personal paths. Keep saves and profiles private.
+
+## Build and test
+
+Use Windows x64, Visual Studio 2022 Build Tools with **Desktop development with C++**, a Windows SDK, and [mise](https://mise.jdx.dev/). Review `mise.toml` before trusting it. Run the commands from the repository root or the ZIP's `source\PengBoy` folder.
+
+```powershell
+mise trust
+mise install
+mise run test
+```
+
+The project pins CMake, Python, and PowerShell. The build uses C++20, the static MSVC runtime, and the bundled ViceHook import library. The public package includes the SDK and generated catalogue, so building and testing work without the game or a separate download of the reference projects.
+
+- `mise run build` produces `build\Release\PengBoy.asi`.
+- `mise run test` builds the plugin and runs CTest. The loader test runs the compiled plugin in [ViceHook's simulator](https://github.com/0x000NULL/vicehook/tree/v0.29.2/sdk/sim) and checks the reported version, menu input, and unsupported game behaviour.
+- `mise exec -- build\tests\Release\story.exe all` runs the gameplay scenarios together. For a single case, replace `all` with a scenario name such as `vehicle_targeting` or `repeated_clothing`.
+- `mise run package` runs the build and tests, then writes the standalone Windows ZIP and its SHA-256 file to `dist`.
+
+The scenarios exercise appearance changes, save slot handling, keyboard and mouse ownership, controller input, vehicle selection, police searches, inventory transactions, and teleport landing checks. The transfer test creates temporary profiles and checks the backup and rollback conditions. The menu preview in the main README uses the simulator's drawing calls. Fonts and spacing may differ in the game.
+
+These checks cannot establish frame rate, rendering quality, or mission compatibility in the game. For a live check, use a spare save. Open the menu, change a look, switch characters, and check it again after sleeping, completing a scene, and reloading. Restore the original profile when you finish.
+
+## Source layout
+
+| Location | Responsibility |
+| --- | --- |
+| `src/plugin.cpp`, `src/game.cpp` | ViceHook entry points, game state, and work scheduled across frames |
+| `src/menu.cpp`, `src/input.cpp`, `src/overlay.cpp` | Menu pages, shortcuts, mouse input, and drawing |
+| `src/profile.cpp` | Loading preferences and replacing the profile after a successful write |
+| `src/appearance.cpp`, `src/face.cpp`, `src/skin.cpp` | Clothing, body controls, face transfer, and skin layers |
+| `src/inventory.cpp`, `src/transactions.cpp` | Inventory changes and transaction checks |
+| `src/vehicles.cpp`, `src/police.cpp`, `src/teleport.cpp` | Vehicle actions, pursuit state, and movement |
+| `src/catalog.inc`, `packaging/catalog.py` | Generated choices and the script that imports them |
+| `tests`, `SDK/sim` | Simulated game state, transfer fixtures, and the loader simulator |
+
+### Rebuild the catalogue
+
+The checked-in catalogue is enough for a normal build. To refresh it, use the revisions listed in [sources and credits](../licenses/SOURCES.md) under `refs/ViceHook`, `refs/Kerosene`, `refs/WorldSmith`, and `refs/Modmee`. For Kerosene, use the revision linked for the vehicle list. Extract `creator-catalog.tsv` and `creator-measure.tsv` from `mods/CharacterCreator` in the [Character Creator v1.0 archive](https://github.com/pictoe/character-creator/releases/tag/v1.0) beside the `refs` directory.
+
+```powershell
+mise exec -- python packaging/catalog.py path/to/refs src/catalog.inc
+mise exec -- git diff -- src/catalog.inc
+mise run test
+```
+
+Review character compatibility, item categories, and story-only entries before committing an updated catalogue. Keep external repositories and original data archives outside the published source tree.
+
+## Release a version
+
+The three numbers in `project(PengBoy VERSION ...)` in `CMakeLists.txt` are the release version. CMake uses them for the Windows file properties, **Settings > Profile**, the startup log, and the ZIP name. The profile's `version` field identifies the settings format and stays independent of releases.
+
+Choose **patch** for fixes, **minor** for new features, or **major** for a breaking change. The bump resets all smaller parts to zero. Preview the change first, then run it once.
+
+```powershell
+mise run version
+mise run bump patch --dry-run
+mise run bump patch
+mise run package
+```
+
+Review the diff and the files in the ZIP. Commit the version change with the release changes. Run the following from a clean, tested `main` using the GitHub CLI signed in to the publishing account.
+
+```powershell
+$version = mise run --quiet version
+$tag = "v$version"
+$zip = "dist\PengBoy-$version-win64.zip"
+mise exec -- git tag -a $tag -m "release Peng Boy $version"
+mise exec -- git push --atomic origin main $tag
+mise exec -- gh release create $tag $zip "$zip.sha256" --verify-tag --draft --title "Peng Boy $tag"
+```
+
+Open the draft, add the changes and any compatibility notes, and check that the tag, ZIP, and checksum match before publishing. If the draft or tag already exists, check where it points and continue from there. Use a new version for changes to a published package.
+
+## License
+
+Peng Boy as a whole is distributed under [GPLv3](../LICENSE). RisPNG also licenses the original contributions under [0BSD](../licenses/0BSD.txt). Preserve the [third-party notices](../licenses/SOURCES.md), including the credits for **worldsmith by worldsmithh** and **KLVS and Z-ROX**, when distributing a modified version.

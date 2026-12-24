@@ -1,0 +1,67 @@
+<div align="center">
+  <h1>Peng Boy</h1>
+  <p>A story mode trainer for <strong>Grand Theft Auto VI</strong> on Windows.</p>
+  <p><strong><a href="https://github.com/RisPNG/pengboy-vi/releases/latest">Download for Windows x64</a></strong> &nbsp; / &nbsp; <a href="#install">Install</a> &nbsp; / &nbsp; <a href="#controls">Controls</a> &nbsp; / &nbsp; <a href="dev/README.md">Full guide</a></p>
+</div>
+
+<img align="right" width="42%" src="dev/menu.png" alt="Peng Boy's story mode menu with Appearance selected, rendered in the simulator">
+
+### Keep the haircut. Let the story change the outfit.
+
+Jason and Lucia each have two look slots. Save a face, hairstyle, skin tone, and build in one. Save the whole look with clothes in the other. You can lock just the parts you want to keep when you switch characters.
+
+### Get back to a favourite spot
+
+Save a location, give it a name, and bind a key to it. If you are driving, the car goes with you. **Return to previous location** takes you back after a jump.
+
+### Decide who gets the effects
+
+Give both leads infinite stamina and spare ammo, or keep the effects on the character you control. You still have to reload. With **Vehicle cannon**, the next shot could send a car, a boat, or a plane towards your crosshair.
+
+<br clear="right">
+
+## Install
+
+You need the **Xbox Series 1.0.2.1** build running on **Windows x64** with [ViceHook 0.29.2](https://github.com/0x000NULL/vicehook/releases/tag/v0.29.2). The game, runtime, and loader are separate. Face transfer and skin tone adjustments support VODKA 0.9.0 and 0.9.1.
+
+1. Make a separate manual save and close the game.
+2. Download the **PengBoy-...-win64.zip** asset from the [latest release](https://github.com/RisPNG/pengboy-vi/releases/latest) and extract it to a temporary folder.
+3. Open PowerShell in that folder. Replace the example path below with the folder that contains `mods\ViceHook.dll`. The first command previews the installation. The second installs it.
+
+```powershell
+.\Install-Trainer.ps1 -GameDirectory 'D:\Games\Victory\Build' -WhatIf
+.\Install-Trainer.ps1 -GameDirectory 'D:\Games\Victory\Build'
+```
+
+Start the game as usual, load story mode, and tap <kbd>F2</kbd>. If the menu is off screen, hold <kbd>F2</kbd> to bring it back to the top left.
+
+**Prefer to install manually?** Copy `mods\PengBoy.asi` and the entire `mods\PengBoy` folder into your runtime's `mods` folder. Keep the icons, prompts, and licenses together.
+
+## Controls
+
+| Key | What it does |
+| --- | --- |
+| <kbd>F2</kbd> | Open or close the menu. Drag the title bar to move it. |
+| <kbd>F3</kbd> | Use the vehicle prompt. Face a nearby car to unlock it or flip it upright. |
+| <kbd>F4</kbd> | Release the wanted lock and clear the pursuit and heat for both loaded characters. |
+| <kbd>Ctrl</kbd> + <kbd>F</kbd> | Search the current page. Try `Messy Ponytail` in **Choose hairstyle**. |
+| <kbd>Tab</kbd> or middle click | Assign or remove a key for the selected action. Review bindings in **Shortcuts**. |
+| Arrow keys, <kbd>Enter</kbd>, and <kbd>Esc</kbd> | Move, adjust, select, and go back. The mouse works throughout the menu. |
+
+The game keeps running while the menu is open. The keyboard and mouse control Peng Boy, and your controller stays with the game. Close the menu to use F3, F4, and your own shortcuts.
+
+## What carries over?
+
+**Peng Boy** stores your locks, looks, shortcuts, and saved locations in `mods\PengBoy\profile.ini`. The same profile applies across saves and restarts. **Settings > Reset all effects** releases the locks and keeps your saved looks and shortcuts.
+
+**The game** can save changes to money, inventory, wardrobe ownership, and map discovery. Resetting the trainer cannot undo those changes. Keep your earlier save, especially before removing items or unlocking the wardrobe.
+
+To update, run the installer again with the game closed. It keeps your profile and backs up replaced files. To disable Peng Boy, rename `mods\PengBoy.asi` to `PengBoy.asi.disabled` while the game is closed.
+
+See the [full guide](dev/README.md) for [appearance locks](dev/README.md#appearance), [mission settings](dev/README.md#wanted-level-and-missions), [troubleshooting](dev/README.md#troubleshooting), and [building from source](dev/README.md#build-and-test).
+
+## Credits and license
+
+Thanks to [ViceHook](https://github.com/0x000NULL/vicehook), [worldsmith by worldsmithh](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI), KLVS and Z-ROX, and the other [contributors and projects](licenses/SOURCES.md). The menu uses [With Icons' Plush set](https://withicons.com/icons.html?style=plush) and [Xelu's key prompts](https://thoseawesomeguys.com/prompts/).
+
+The complete trainer is licensed under [GPLv3](LICENSE). RisPNG's original contributions are also available under [0BSD](licenses/0BSD.txt). The [third-party notices](licenses/SOURCES.md) explain which material keeps its own license.
