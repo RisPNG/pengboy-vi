@@ -36,7 +36,18 @@ struct TestItem {
 };
 
 struct Scene {
+    uint32_t district = 0, lastBanner = 0;
+    uint32_t districtMessage = 0, lastCleared = 0;
+    bool pinned = false, otherBanner = false, bannerAllowed = true;
+    int areaTime = 0, logos = 0, nameRefreshes = 0, districtReads = 0;
+    bool discovered = true, hudAvailable = true;
+    uint32_t awards[64]{}, refusedAward = 0, pendingAward = 0;
+    int awardCount = 0, awardCalls = 0;
+    uint8_t livery = 0x21, wheels = 0x0c;
+    int shopChecks = 0, shopChanges = 0;
+    bool shopReady = true, keepWheelsLocked = false;
     uint32_t version = 1794606036;
+    void* gameBase = nullptr;
     uintptr_t memory = 0;
     uintptr_t cashSite = 0;
     const int64_t* walletLimit = nullptr;

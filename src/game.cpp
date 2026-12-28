@@ -3,16 +3,49 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <random>
 #include <ranges>
 
 namespace victory {
 namespace {
-constexpr uint32_t gameVersion = 1794606036;
 constexpr int mapWidth = (3800 + 10500) / 25 + 1;
 constexpr int mapHeight = (9600 + 8700) / 25 + 1;
 constexpr const wchar_t* edgeSettings[] = {L"LARP_VIGNETTE", L"LARP_DARK_EDGES", L"LARP_AIM_VIGNETTE"};
+}
+
+uintptr_t gameImage(std::span<const GameCode> required, std::span<const GameCode> extra) {
+    const auto base = reinterpret_cast<uintptr_t>(getGameBase());
+    if (!base || getGameVersion() != gameVersion) return 0;
+    uint32_t pe = 0, stamp = 0, size = 0;
+    if (!memRead(reinterpret_cast<const void*>(base + 0x3c), &pe, 4) || pe < 0x40 || pe > 0x1000 ||
+        !memRead(reinterpret_cast<const void*>(base + pe + 8), &stamp, 4) || stamp != gameVersion ||
+        !memRead(reinterpret_cast<const void*>(base + pe + 0x50), &size, 4) || size < 0x0b06d000) return 0;
+    const auto matches = [base](const GameCode& code) {
+        std::array<uint8_t, 12> bytes;
+        const auto entry = base + code.rva;
+        if (!memRead(reinterpret_cast<const void*>(entry), bytes.data(), bytes.size())) return false;
+        if (bytes == code.bytes) return true;
+        if (code.rva != enterGameLock.rva || bytes[0] != 0xe9 ||
+            !std::all_of(bytes.begin() + 5, bytes.end(), [](uint8_t b) { return b == 0xcc; })) return false;
+
+        constexpr std::array<uint8_t, 6> indirectJump{0xff, 0x25, 0, 0, 0, 0};
+        constexpr std::array<uint8_t, 29> anachronicLock{
+            0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x28,
+            0x48, 0x8d, 0x6c, 0x24, 0x20, 0x48, 0xc7, 0x45, 0x00, 0xfe, 0xff, 0xff, 0xff
+        };
+        int32_t displacement;
+        std::memcpy(&displacement, bytes.data() + 1, sizeof displacement);
+        std::array<uint8_t, indirectJump.size() + sizeof(uintptr_t)> thunk;
+        if (!memRead(reinterpret_cast<const void*>(entry + 5 + displacement), thunk.data(), thunk.size()) ||
+            !std::equal(indirectJump.begin(), indirectJump.end(), thunk.begin())) return false;
+        const void* target;
+        std::memcpy(&target, thunk.data() + indirectJump.size(), sizeof target);
+        std::array<uint8_t, anachronicLock.size()> lock;
+        return memRead(target, lock.data(), lock.size()) && lock == anachronicLock;
+    };
+    return std::ranges::all_of(required, matches) && std::ranges::all_of(extra, matches) ? base : 0;
 }
 
 uint64_t modelKey(Entity ped) {
@@ -47,6 +80,7 @@ void Runtime::cancelActions() {
     ++inventoryRevision;
     jobs.clear();
     closet.running = false;
+    modShop = {};
     gradeAt = 0;
     funds[Pocket] = {};
     for (auto& account : funds) account.queued = account.requested = false;
@@ -61,6 +95,7 @@ void Runtime::resetEffects() {
     profile.relationship = bondPaused = false;
     profile.professional.fill(false);
     profile.effect = Normal;
+    profile.locationBanner = OriginalBanners;
     profile.clock = Story;
     if (profile.weather) chooseWeather(0);
     for (auto& wallet : profile.cash) wallet.hold = wallet.restore = false;
@@ -213,10 +248,12 @@ void Runtime::runJob() {
         return;
     }
     if (closet.running && now >= closet.next) advanceWardrobe();
+    else if (modShop.running && now >= modShop.next) advanceModShop();
     else maintainLook();
 }
 
 void Runtime::releaseAssists(bool all) {
+    if (all || (banner.message && !roaming && !saving)) banner.reset();
     for (auto& car : launchedVehicles)
         if (ENTITY::DOES_ENTITY_EXIST(car)) ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&car));
     launchedVehicles.clear();
@@ -417,7 +454,36 @@ void Runtime::chooseWeather(Key id) {
     dirty = true;
 }
 
+void LocationBanner::reset() {
+    if (message) TASK::VI_CLEAR_HUD_MESSAGE(0, message);
+    *this = {};
+}
+
 void Runtime::world() {
+    if (profile.locationBanner != OriginalBanners && roaming && !banner.unavailable && now >= banner.next) {
+        const bool hold = profile.locationBanner == Always;
+        banner.next = now + 100;
+        District here;
+        if (!banner.poll(here, hold)) {
+            banner.reset();
+            banner.unavailable = true;
+        } else if (hold && banner.message && (here.key != banner.previous || !here.showing || here.occupied)) {
+            banner.reset();
+        } else if (here.key) {
+            const bool revisit = here.key != banner.previous && here.discovered &&
+                ((!banner.previous && here.nameTime < 0) || (here.nameTime >= 2200 && here.nameTime >= banner.nameTime));
+            if (hold ? here.name && !here.occupied && !banner.message : revisit) {
+                banner.unavailable = !banner.show(here, hold);
+                if (hold) banner.next = now + (banner.message ? 250 : 1000);
+            }
+            banner.previous = here.key;
+            banner.nameTime = here.nameTime;
+        }
+        if (banner.unavailable) {
+            logLine("[PengBoy] Location HUD unavailable. Using the game's normal banners.");
+            tell("Location banner unavailable on this build.");
+        }
+    }
     if (profile.clock != Story && now >= nextTime && (profile.clock != Local || storyAllowsAssists())) {
         nextTime = now + 1000;
         SYSTEMTIME local{};

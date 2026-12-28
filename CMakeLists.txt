@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PengBoy VERSION 0.10.0 LANGUAGES CXX)
+project(PengBoy VERSION 0.11.2 LANGUAGES CXX)
 
 if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "Build for Windows x64 with Visual C++")
@@ -10,7 +10,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_library(trainer STATIC
   src/catalog.cpp src/profile.cpp src/appearance.cpp src/face.cpp src/skin.cpp src/game.cpp
-  src/vehicles.cpp src/police.cpp src/teleport.cpp src/inventory.cpp src/transactions.cpp src/menu.cpp src/input.cpp src/overlay.cpp)
+  src/vehicles.cpp src/modshop.cpp src/police.cpp src/teleport.cpp src/location.cpp src/inventory.cpp src/transactions.cpp src/menu.cpp src/input.cpp src/overlay.cpp)
 target_include_directories(trainer PUBLIC src)
 target_include_directories(trainer SYSTEM PUBLIC SDK/inc)
 target_compile_definitions(trainer PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN PENG_BOY_VERSION="${PROJECT_VERSION}")

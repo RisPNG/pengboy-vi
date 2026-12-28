@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <iterator>
 #include <span>
 #include <string_view>
 
@@ -30,6 +31,14 @@ inline constexpr Key reputations[] = {0x257e5bac, 0x2fe5af54};
 enum Part { Head, ToneSlot, Hair, Dye, Parts };
 inline constexpr Key categories[] = {0x378ad10c, 0x2b7f9bc8, 0x864b03ae, 0x83bc550a};
 inline constexpr const char* slots[] = {"Face", "Skin tone", "Hair", "Hair color"};
+enum BarberPart { Beard, BeardColor, BarberParts };
+inline constexpr const char* barberSlots[] = {"Beard", "Beard color"};
+inline constexpr Key facialStyles[] = {
+    joaat("beard"), joaat("altbeard"), joaat("proxybeard"), joaat("mustache"), joaat("chin"), joaat("chops"), joaat("stubble")
+};
+inline constexpr Key facialColors[] = {
+    joaat("beardcolor"), joaat("mustachecolor"), joaat("chincolor"), joaat("chopscolor"), joaat("stubblecolor")
+};
 
 struct Choice { Model key; const char* name; const char* group; };
 struct WeaponDamage { Key weapon; int damage; };
@@ -39,6 +48,7 @@ struct BodyPreset { const char* name; BodyGroup type; int amount; };
 struct Face { Model model; Key item; const char* name; int fit; };
 struct Tone { Key item, swatch; };
 struct Style { Key item; int fit; bool dye; const char* name; const char* origin; Model model; };
+struct BarberItem { Key kit; BarberPart part; const char* name; Key pieces[std::size(facialStyles)]; };
 struct Garment { Key item; uint8_t category, fit, flags, salon; };
 
 namespace catalog {
@@ -61,7 +71,9 @@ extern const std::span<const BodyPreset> presets;
 extern const std::span<const Face> faces;
 extern const std::span<const Tone> tones;
 extern const std::span<const Style> styles;
+extern const std::span<const BarberItem> barber;
 extern const std::span<const Key> clothingCategories;
 extern const std::span<const Garment> wardrobe;
+bool outfitPiece(Key category, Key item);
 }
 }

@@ -19,7 +19,18 @@ Fields readProfile(const std::filesystem::path& path) {
     while (std::getline(file, line)) {
         const auto at = line.find('=');
         if (at == std::string::npos || !at || line.front() == '#' || line.front() == ';') continue;
-        result[line.substr(0, at)] = line.substr(at + 1);
+        auto key = line.substr(0, at);
+        auto value = line.substr(at + 1);
+        for (const auto lead : names) {
+            const std::string prefix = std::string(lead) + ".";
+            if (key.starts_with(prefix + "slot.")) key.replace(prefix.size(), 5, "looks.1.");
+            else if (key.starts_with(prefix + "outfit.")) key.replace(prefix.size(), 7, "looks.2.");
+            if (key.starts_with("bind.")) {
+                if (value == prefix + "load") value = prefix + "looks.1.look";
+                if (value == prefix + "load.clothing") value = prefix + "looks.2.all";
+            }
+        }
+        result[std::move(key)] = std::move(value);
     }
     return result;
 }
@@ -38,8 +49,10 @@ void appearances(auto& p, auto visit) {
     for (int who = 0; who < Leads; ++who) {
         const std::string prefix = std::string(names[who]) + ".";
         visit(who, prefix, p.looks[who]);
-        if (p.savedLooks[who]) visit(who, prefix + "slot.", *p.savedLooks[who]);
-        if (p.dressedLooks[who]) visit(who, prefix + "outfit.", *p.dressedLooks[who]);
+        for (size_t i = 0; i < p.savedLooks[who].size(); ++i) {
+            auto& slot = p.savedLooks[who][i];
+            if (slot) visit(who, std::format("{}looks.{}.", prefix, i + 1), slot->look);
+        }
     }
 }
 
@@ -52,6 +65,7 @@ void preferences(Profile& p, Visit visit) {
     visit("itemQuantity", p.itemQuantity, 1, Profile::maxQuantity);
     visit("speedUnit", p.speedUnit, 0, 2);
     visit("speedCorner", p.speedCorner, 0, 3);
+    visit("locationBanner", p.locationBanner, OriginalBanners, LocationModes - 1);
     visit("bothLeads", p.bothLeads, 0, 1);
     visit("wanted", p.wanted, 0, 6);
     visit("wanted.lock", p.wantedLock, WantedOff, Hard);
@@ -92,9 +106,13 @@ Profile Profile::read(const std::filesystem::path& file) {
     Profile p;
     auto fields = readProfile(file);
     for (int i = 0; i < Leads; ++i) {
-        const std::string lead = names[i];
-        if (fields.contains(lead + ".slot.strength")) p.savedLooks[i].emplace();
-        if (fields.contains(lead + ".outfit.strength")) p.dressedLooks[i].emplace();
+        for (size_t j = 0; j < p.savedLooks[i].size(); ++j) {
+            const auto prefix = std::format("{}.looks.{}.", names[i], j + 1);
+            if (!fields.contains(prefix + "strength")) continue;
+            auto& slot = p.savedLooks[i][j].emplace();
+            slot.name = fields[prefix + "name"];
+            if (slot.name.empty()) slot.name = fields.contains(prefix + "clothing") ? "Previous outfit" : "Previous look";
+        }
     }
     preferences(p, [&fields](const std::string& key, auto& val, int lo, int hi) {
         auto it = fields.find(key);
@@ -124,7 +142,24 @@ Profile Profile::read(const std::filesystem::path& file) {
             if (!(line >> std::hex >> item.item >> item.pack >> item.fit) || !item.item || item.fit >> 24 != 0xff) continue;
             if (j != Head || !look.donor || item.item == leadHeads[i]) look.parts[j] = item;
         }
-        if (!prefix.ends_with("slot.")) {
+        if (i == Jason) for (int j = 0; j < BarberParts; ++j) {
+            std::istringstream line(fields[prefix + barberSlots[j]]);
+            BarberSelection selection;
+            size_t count = 0;
+            if (!(line >> std::hex >> selection.kit >> count) || count > std::size(facialStyles)) continue;
+            if (selection.kit && (!count || std::ranges::none_of(catalog::barber, [&](const auto& row) {
+                return row.kit == selection.kit && row.part == j;
+            }))) continue;
+            for (size_t n = 0; n < count; ++n) {
+                Piece part;
+                if (!(line >> part.item >> part.pack >> part.fit) || !part.item || part.fit >> 24 != 0xff ||
+                    std::ranges::find(selection.pieces, part.item, &Piece::item) != selection.pieces.end()) break;
+                selection.pieces.push_back(part);
+            }
+            if (selection.pieces.size() == count && (line >> std::ws).eof()) look.facialHair[j] = std::move(selection);
+        }
+        if (!look.facialHair[Beard] && !look.facialHair[BeardColor]) look.hold[FacialHairLock] = false;
+        if (fields.contains(prefix + "clothing")) {
             std::istringstream outfit(fields[prefix + "clothing"]);
             int count = 0;
             if (outfit >> count && count > 0 && count <= 192) {
@@ -132,7 +167,7 @@ Profile Profile::read(const std::filesystem::path& file) {
                     WornGarment item{};
                     auto& key = item.key;
                     if (!(outfit >> std::hex >> item.category >> key.item >> key.pack >> key.fit) || !key.item ||
-                        key.fit >> 24 != 0xff || !std::ranges::binary_search(catalog::clothingCategories, item.category) ||
+                        key.fit >> 24 != 0xff || !catalog::outfitPiece(item.category, key.item) ||
                         std::ranges::any_of(look.clothing, [&](const auto& worn) { return worn.key.item == key.item; })) break;
                     look.clothing.push_back(item);
                 }
@@ -146,10 +181,13 @@ Profile Profile::read(const std::filesystem::path& file) {
             if (pos != fields.end() && parse(pos->second, n) && n >= -3000 && n <= 3000) look.shape[control.more] = n;
         }
     });
-    for (auto slotsForLead : {&p.savedLooks, &p.dressedLooks}) {
-        for (auto& slot : *slotsForLead) {
-            if (slot && (!slot->parts[Head].item || !slot->parts[Hair].item || slot->shape.empty() ||
-                         (slotsForLead == &p.dressedLooks && slot->clothing.empty()))) slot.reset();
+    for (int who = 0; who < Leads; ++who) {
+        for (size_t i = 0; i < p.savedLooks[who].size(); ++i) {
+            auto& slot = p.savedLooks[who][i];
+            if (!slot) continue;
+            const auto& look = slot->look;
+            if (!look.parts[Head].item || !look.parts[Hair].item || look.shape.empty() ||
+                (look.clothing.empty() && fields.contains(std::format("{}.looks.{}.clothing", names[who], i + 1)))) slot.reset();
         }
     }
     for (size_t i = 0; i < p.destinations.size(); ++i) {
@@ -178,17 +216,29 @@ bool Profile::write(const std::filesystem::path& file) const {
     temp += L".tmp";
     std::ofstream out(temp, std::ios::trunc);
     if (!out) return false;
-    out << "version=1\n";
+    out << "version=2\n";
     auto copy = *this;
     preferences(copy, [&out](const std::string& key, auto value, int low, int) {
         if (static_cast<int64_t>(value) >= low) out << key << '=' << value << '\n';
     });
     out << std::format("vehicle={:016x}\nweather={:08x}\n", vehicle, weather);
+    for (int who = 0; who < Leads; ++who)
+        for (size_t i = 0; i < savedLooks[who].size(); ++i)
+            if (const auto& slot = savedLooks[who][i])
+                out << std::format("{}.looks.{}.name={}\n", names[who], i + 1, slot->name);
     appearances(*this, [&](int, const std::string& prefix, const Appearance& look) {
         if (look.donor) out << std::format("{}features={:016x}\n", prefix, look.donor);
         for (int j = 0; j < Parts; ++j) {
             const auto& part = look.parts[j];
             if (part.item) out << std::format("{}{}={:08x} {:08x} {:08x}\n", prefix, slots[j], part.item, part.pack, part.fit);
+        }
+        for (int j = 0; j < BarberParts; ++j) {
+            const auto& selection = look.facialHair[j];
+            if (!selection) continue;
+            out << std::format("{}{}={:08x} {:x}", prefix, barberSlots[j], selection->kit, selection->pieces.size());
+            for (const auto& part : selection->pieces)
+                out << std::format(" {:08x} {:08x} {:08x}", part.item, part.pack, part.fit);
+            out << '\n';
         }
         if (!look.clothing.empty()) {
             out << prefix << "clothing=" << look.clothing.size();

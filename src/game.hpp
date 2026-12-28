@@ -9,6 +9,32 @@
 
 namespace victory {
 
+inline constexpr uint32_t gameVersion = 1794606036;
+struct GameCode { uint32_t rva; std::array<uint8_t, 12> bytes; };
+inline constexpr GameCode enterGameLock{0x00004b40, {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28}};
+inline constexpr GameCode leaveGameLock{0x04d9dab0, {0x48, 0x8b, 0x01, 0xff, 0x49, 0x10, 0x75, 0x2a, 0x49, 0xb8, 0x00, 0x00}};
+uintptr_t gameImage(std::span<const GameCode> required, std::span<const GameCode> extra = {});
+
+struct District {
+    Key key = 0;
+    int nameTime = 0;
+    uint64_t name = 0, subtitle = 0;
+    bool discovered = false, showing = false, occupied = false;
+};
+
+struct LocationBanner {
+    uintptr_t base = 0;
+    uint32_t message = 0;
+    Key previous = 0;
+    int nameTime = 0;
+    uint64_t next = 0;
+    bool unavailable = false;
+
+    bool poll(District& here, bool hold);
+    bool show(const District& here, bool hold);
+    void reset();
+};
+
 enum class JobType { Spawn, GiveWeapon, RemoveWeapon, GiveItem, RemoveItem, WearArmor, RemoveArmor, TakeOffOutfit, Money };
 enum class Trip { Waypoint, Return, Save, Saved, Forward, Backward, Left, Right, North, East, South, West, Up, Down };
 enum class Service { Repair, Clean, Unlock, Security, Unflip, Context };
@@ -29,6 +55,43 @@ struct VehicleScan {
     float closest = 0.f, alignment = 0.f;
     std::vector<Vehicle> nearby, pending;
     VehicleAction best;
+};
+
+struct ModShop {
+    struct Part {
+        Key key;
+        uint8_t flags;
+    };
+    struct Reward {
+        Key award;
+        Key repeatablePart = 0;
+    };
+    static constexpr Reward rewards[] = {
+        {0x18690fd7}, {0x1ade1bf3}, {0x22d29813}, {0x35feea20},
+        {0x438d5327}, {0x48769e91}, {0x5412d75d}, {0x54e455fe},
+        {0x57bb9063}, {0x57fa2a1b}, {0x5efbf00f}, {0x636d7d73},
+        {0x70283a22}, {0x778d962f}, {0x77a297a9}, {0x8369e845},
+        {0x95a01417}, {0x99b30669}, {0x9d17f9d3}, {0xbfd72090},
+        {0xcc913ab8}, {0xd3ebee69}, {0xe36802a4}, {0xeedc329d},
+        {0xf6e86521}, {0xf81ca14b}, {0xfbbf184a},
+        {0x08ce5008, 0x27f47ba7}, {0x19bb1884, 0xb7d2ed87}, {0x1cecde3a, 0x05d2715a}, {0x258a4c7e, 0xe292c5e3}, {0x366746c3, 0x8bd29649},
+        {0x3be95131, 0xadbd45ed}, {0x3d95ee11, 0x36f4b1b2}, {0x452a52ea, 0xca6b1a16}, {0x4f863b37, 0xf8a90741},
+        {0x6e4c4649, 0xf043d880}, {0x778ae5ef, 0x01588dbd}, {0x8709bb8e, 0x2e5cbb26}, {0x8bdc5da7, 0xd8b03e72},
+        {0x8d9d0bbb, 0x88dc07a7}, {0xa1963c5a, 0x645305ce}, {0xadfdd260, 0x17d02126}, {0xbc5fdc24, 0x5c4b4037},
+        {0xbecf1f61, 0x08c254e5}, {0xc9aa26bb, 0xf9da6b9d}, {0xd677ea92, 0x48c11098}, {0xf883ae88, 0x72b922bc}
+    };
+    static constexpr uint8_t forSale = 2 | 4 | 8;
+    bool running = false;
+    size_t cursor = 0, unlocked = 0, owned = 0;
+    uint64_t next = 0, deadline = 0, pausedAt = 0;
+    std::string result;
+
+    uintptr_t base = 0, table = 0;
+    std::vector<Part> locked;
+    size_t checked = 0, pending = 0;
+
+    bool inspect();
+    bool openStock() const;
 };
 
 enum class SecurityScope { Entry, Driver, Full };
@@ -132,11 +195,18 @@ struct Observation {
     Ped actor;
     std::array<Piece, Parts> parts{};
     std::array<std::vector<Key>, Parts> worn{};
+    FacialHair facialHair{};
     std::vector<WornGarment> clothing;
     bool clothingReady = false;
     std::map<Key, int> shape;
     std::vector<Key> unpaired;
     std::optional<int> presetValue(BodyPreset preset, const Control& control) const;
+};
+
+struct PieceUpdate {
+    uint64_t next = 0;
+    int tries = 0;
+    Key item = 0;
 };
 
 struct PendingLook {
@@ -150,9 +220,8 @@ struct PendingLook {
     uint64_t skinSince = 0;
     int shade = 0, builds = 0;
     Piece hairstyle{}, color{};
-    uint64_t steadyAt = 0, clothingAt = 0;
-    int clothingTries = 0;
-    Key clothingAttempt = 0;
+    uint64_t steadyAt = 0;
+    PieceUpdate outfit{}, barber{};
 };
 
 struct Donor {
@@ -272,6 +341,7 @@ struct Runtime {
     std::string notice;
     uint64_t noticeUntil = 0;
     int reveal = -1;
+    LocationBanner banner;
     MoneyLimits moneyLimits;
     std::array<AccountState, Accounts> funds{};
     std::array<bool, Leads> walletRestored{};
@@ -287,6 +357,7 @@ struct Runtime {
     uint64_t nextBoost = 0;
     AppearanceState appearance;
     WardrobeRun closet;
+    ModShop modShop;
     bool bondPaused = false;
 
     void tell(std::string message);
@@ -321,6 +392,7 @@ struct Runtime {
     void pay(const Job& job);
     void startWardrobe(WardrobeAction action);
     void advanceWardrobe();
+    void advanceModShop();
     void scanActors();
     void updateDonors(bool unload = false);
     void maintainFace(Ped ped, int who, bool primary, bool apply);
@@ -329,8 +401,9 @@ struct Runtime {
     void maintainLook();
     void capture(int who, Lock group);
     void takeOffOutfit();
-    void saveLook(int who, bool dressed = false);
-    void loadLook(int who, bool dressed = false);
+    void saveLook(int who, size_t slot);
+    void loadLook(int who, size_t slot, std::span<const Lock> features);
+    void selectFacialHair(BarberPart part, Key kit);
     void bodyPreset(int who, BodyPreset preset);
     void applyLook(int who, Lock group, bool restore = false);
     void setPart(int who, Part part, Key id);

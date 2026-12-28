@@ -99,14 +99,25 @@ if ((Test-Path -LiteralPath $profilePath) -and (Select-String -LiteralPath $prof
 
 ## Appearance
 
-### Save or load a whole look
+### Saved looks
 
-In free roam, play as the character you want to save. Open **F2 > Appearance > Jason** or **Lucia**. Wait for the full look to load. Each lead has two separate slots. Saving requires confirmation. Use Tab on either load action to bind a shortcut.
+In free roam, switch to the character you want to save. Open **F2 > Appearance**, choose **Jason** or **Lucia**, then open **Saved looks**. Choose one of the 12 slots and confirm **Save current appearance**. Each slot records the face and blend strength, skin tone, hair and colour, facial hair where available, body controls and size, clothing, accessories, and the lock on each feature. Wait for the whole outfit to load before saving. If the game cannot supply a complete appearance, your previous slot stays intact.
 
-- **Save whole look** records the face, blend strength, tone, hairstyle, colour, available body controls, size, and their locks. **Load whole look** preserves the current outfit and clothing lock.
-- **Save whole look + clothing** adds the worn clothes and supported accessories, including their asset keys and the clothing lock. **Load whole look + clothing** restores the combined selection. The slot stores how clothes look on the character. It cannot restore ownership of a wardrobe item.
+- **Load look + clothing** restores everything.
+- **Load look** keeps your current clothing and its lock.
+- Choose **Face only**, **Skin tone only**, **Hair only**, **Facial hair only**, **Body only**, or **Clothing only** to restore one feature and its lock. For example, **Hair only** changes the haircut and dye together. Jason’s beard stays as it was.
 
-Open **Clothing > Lock clothing** to keep an outfit across redresses and character switches. The first use captures what the character wears. For a different outfit, release the lock, change clothes and confirm **Save current** before locking again. **Reapply saved** loads the selection once. **Restore original** releases the lock and recalls the first outfit seen in this session. Clothing is applied as pieces finish streaming. Extra clothing comes off only once the saved pieces are present. Equipment such as armor, holsters, and parachutes is excluded.
+Use **Rename slot** to give the look a name, then use **Ctrl+F** to find it. Select a load action and press **Tab** to bind it to a key. **Delete slot** clears the saved copy after confirmation. It leaves the current appearance in place.
+
+On the first load of an older profile, **Slot 1** holds the previous look and **Slot 2** holds the previous outfit if you saved them. Older looks have no facial hair data, so loading them leaves Jason’s facial hair alone. Use **Load look** for a slot without clothes. Saving in that slot again records the full outfit.
+
+### Facial hair
+
+Open **Appearance > Jason > Facial hair** below **Hair**. Choose a style or **Clean shaven**. Use **Facial hair color** to tint the beard and stubble together. **Natural color** removes the tint. Jason’s eyebrows and haircut stay as they are. Use **Lock facial hair** to keep the style, or **Restore original** to release it and return to the first style seen this session. The game’s barber catalogue only has facial hair choices for Jason.
+
+### Clothing
+
+Open **Clothing > Lock clothing** to keep an outfit across redresses and character switches. The first use captures what the character wears. For a different outfit, release the lock, change clothes and confirm **Save current** before locking again. **Reapply saved** loads the selection once. **Restore original** releases the lock and recalls the first outfit seen in this session. Clothing is applied as pieces finish streaming. Extra clothing comes off only once the saved pieces are present. A saved outfit includes worn accessories such as hats, glasses, bandanas, watches, earrings and bags. For example, loading a slot saved without glasses takes off the current pair. Armour, holsters and parachutes stay with your equipment.
 
 Whole looks and working choices share your private trainer profile across game saves and restarts. When you load a slot for the other lead, switch to that character to finish applying it. Active locks keep applying their selected parts. Unlocked parts can change with the story. **Capture current look** updates the active working choices and leaves the slots alone.
 
@@ -130,6 +141,7 @@ The plugin checks the active character, the other lead, and matching actors dres
 - **Player > Full health** refills health after nonlethal damage. **Invincible** independently blocks damage. **Effect targets** defaults to **Both leads** for player assists and Fun bullets when the other lead is present. **Player only** limits these effects to the controlled lead. Stamina, focus, and reserve ammo update separately for each supported character. Focus needs the game to expose an enabled ability. Infinite reserve ammo keeps the current magazine and normal reloads.
 - **Relationship & professionalism** has one shared relationship target and separate criminal profiles. Set the profile and enable the lock for each character. If the story blocks changes, the menu waits.
 - **Vehicles** services the vehicle you are in or the nearest vehicle within 12 metres. Repair also cleans it. **Unlock** releases the doors and ignition only. **Remove vehicle security** performs the full cleanup described above. Choose a vehicle to spawn it in front of you. The speedometer supports km/h, mph, or both and a choice of corners.
+- **Vehicles > Unlock vehicle mods** makes standard parts, kits, and liveries available for purchase. This includes rewards for races, challenges, and discovering vehicles. In free roam, confirm once, wait for the final check, then reopen the shop. Each shop still has its own stock, the part must fit your vehicle, and you pay the usual price. If the check stops, run it again in free roam. Peng Boy skips rewards you already have. Save the game to keep its own rewards. When a reward also includes cash or other items, Peng Boy opens just the part for the current session. Run the option again if it locks after loading. Race results, story progress, and edition bonuses stay as they were.
 - **Auto-fit nitrous** adds a temporary Nitrous Boost kit when you enter a vehicle with a free boost slot. It leaves existing equipment, including KERS, in place. If the slot is occupied or the kit cannot supply nitrous, Peng Boy requests temporary capacity. Some vehicle types may ignore boost. Exit or turn off the option before customising the vehicle. **Infinite nitrous** keeps the charge full. Used alone, it can also supply temporary capacity to cars while you drive. Accelerate and press L3 or your keyboard horn key to boost.
 - **Weapons & inventory > Fun bullets > Multiplier** starts at **1x**. It counts the original round. **2x** adds one round and triggers the selected effect twice. **10x** adds nine rounds and triggers it ten times. Peng Boy submits the extra rounds and impact effects in the update that detects the shot. Extra rounds use the current weapon's base damage without spending more ammo. Shotguns use the damage of one pellet per extra round. Unlisted weapons use 23, the ES9 value. Attachments, range, spread, and overlapping hits can change the result. A higher multiplier does not guarantee the same increase in damage. Older profiles start at 1x. Normal disables the multiplier.
 - **Fire** creates one full Molotov impact per round. A car can catch fire even at 1x. Explosion, Water, and Firework repeat at the hit. Each Airstrike calls five blasts. Delete people removes only the targeted ambient pedestrian and skips mission characters and both leads.
@@ -137,6 +149,7 @@ The plugin checks the active character, the other lead, and matching actors dres
 - Your shot uses the first hit under the crosshair. An AI partner uses their combat target. **Minimum range** skips nearby impacts except for Vehicle cannon. **Time between effects** sets the minimum interval between triggering shots for each lead. It adds no delay inside a shot. Vehicle cannon waits at least 1.2 seconds between groups. Opening the menu, changing modes, or switching characters cancels a group that is still loading.
 - **Time & weather** offers Story, Hold, and System. System follows your PC clock to the minute outside detected missions. Hold enforces the chosen time. Apply once changes the time and returns control to the story. Story weather releases the persistent weather choice.
 - **[Money](#money)** shows each account's balance and lets you set a target. Open a character's wallet or shared BuckMe checking to set, restore or hold an exact amount.
+- **Wardrobe & map > Location banner** starts at **Off**, which leaves the game’s own notices in place. **On entry** shows the district graphic when you turn it on in a familiar area and when you return. **Always** keeps the district logo at the top of the screen and the local name above the minimap. Other banners can take its place briefly. The district logo returns when they finish. The setting leaves map discovery alone.
 - **Wardrobe & map** changes the current save. Finish shopping tutorials first. Unlocking everything before a required purchase can block that objective. Unlock for one character, wait for the checked count, then switch to the other character and repeat. The game decides which items it accepts. The map sweep updates discovery gradually and does not complete missions.
 - **Take off current outfit** releases the active character's clothing lock, keeps base layers and leaves ownership alone. Use **Appearance > Jason or Lucia > Clothing > Restore original** to return to the first outfit seen this session.
 - **Remove unworn clothing** is a separate ownership change that requires confirmation. It checks both the current outfit and the wardrobe's equipped flags before removing items. It stops if the outfit cannot be read. Salon styles, body records, armor, inventory outside the wardrobe, and the other character's items are excluded. The game can refuse or restore items. Make a separate game save first and wear the outfit you want to keep before cleanup. **Stop wardrobe changes** cancels pending work and leaves finished changes in place.
@@ -264,9 +277,9 @@ These checks cannot establish frame rate, rendering quality, or mission compatib
 | `src/plugin.cpp`, `src/game.cpp` | ViceHook entry points, game state, and work scheduled across frames |
 | `src/menu.cpp`, `src/input.cpp`, `src/overlay.cpp` | Menu pages, shortcuts, mouse input, and drawing |
 | `src/profile.cpp` | Loading preferences and replacing the profile after a successful write |
-| `src/appearance.cpp`, `src/face.cpp`, `src/skin.cpp` | Clothing, body controls, face transfer, and skin layers |
+| `src/appearance.cpp`, `src/face.cpp`, `src/skin.cpp` | Clothing, barber selections, body controls, face transfer, and skin layers |
 | `src/inventory.cpp`, `src/transactions.hpp`, `src/transactions.cpp` | Inventory changes, currency limits, balance targets and transaction checks |
-| `src/vehicles.cpp`, `src/police.cpp`, `src/teleport.cpp` | Vehicle actions, pursuit state, and movement |
+| `src/vehicles.cpp`, `src/police.cpp`, `src/teleport.cpp`, `src/location.cpp` | Vehicle and shop actions, pursuit state, movement, and location notices |
 | `src/catalog.inc`, `packaging/catalog.py` | Generated choices and the script that imports them |
 | `tests`, `SDK/sim` | Simulated game state, transfer fixtures, and the loader simulator |
 

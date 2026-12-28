@@ -58,6 +58,69 @@ void clearSecurity(Vehicle car, Ped player) {
 }
 }
 
+void Runtime::advanceModShop() {
+    auto& shop = modShop;
+    const int inventory = INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(player);
+    shop.next = now + 100;
+    if (!storyAllowsAssists() || inventory == -1 || !INVENTORY::_0x966C9177B27F5C85(inventory)) {
+        if (!shop.pausedAt) shop.pausedAt = now;
+        if (now - shop.pausedAt < 10000) return;
+        shop.running = false;
+        shop.result = "Stopped";
+        return tell("Vehicle mods stopped. Try again in free roam to finish the remaining unlocks.");
+    }
+    if (shop.pausedAt) {
+        if (shop.deadline) shop.deadline += now - shop.pausedAt;
+        shop.pausedAt = 0;
+    }
+    if (shop.cursor < std::size(shop.rewards)) {
+        const auto [award, part] = shop.rewards[shop.cursor];
+        const bool received = part ? UNLOCK::UNLOCK_IS_UNLOCKED(part, 0) && UNLOCK::UNLOCK_IS_VISIBLE(part, 0)
+                                   : _UNNAMED::VI_IS_AWARD_GIVEN_TO_INVENTORY(inventory, static_cast<int>(award)) != FALSE;
+        if (received) {
+            if (shop.deadline) ++shop.unlocked;
+            else ++shop.owned;
+        } else if (shop.deadline) {
+            if (now < shop.deadline) return;
+            logLine(std::format("[PengBoy] Mod shop award {:08X} unconfirmed.", award).c_str());
+        } else {
+            const auto revision = inventoryRevision;
+            const auto transaction = itemAwardGrant(award);
+            if (revision != inventoryRevision || !shop.running) return;
+            if (transaction) {
+                shop.deadline = now + 1000;
+                return;
+            }
+            logLine(std::format("[PengBoy] Mod shop award {:08X} declined.", award).c_str());
+        }
+        shop.deadline = 0;
+        ++shop.cursor;
+        return;
+    }
+
+    if (!shop.inspect()) {
+        shop.running = false;
+        shop.result = "Unverified";
+        return tell("Could not check shop stock. Reopen the shop or try again in free roam.");
+    }
+    if (!shop.pending && !shop.locked.empty()) {
+        shop.pending = shop.locked.size();
+        if (shop.openStock()) return;
+        shop.running = false;
+        shop.result = "Stopped";
+        return tell("The mod shop changed. Try again in free roam.");
+    }
+    shop.running = false;
+    const auto missing = shop.cursor - shop.unlocked - shop.owned;
+    const auto remaining = shop.locked.size();
+    logLine(std::format("[PengBoy] Mod shop / {} new rewards, {} already unlocked, {} unconfirmed. {} parts checked, {} needed separate unlocks, {} still locked.",
+        shop.unlocked, shop.owned, missing, shop.checked, shop.pending, remaining).c_str());
+    shop.result = remaining ? std::format("{} locked", remaining) : "Unlocked";
+    if (remaining) return tell(std::format("{} {} still locked. Try again in free roam.", remaining, remaining == 1 ? "part" : "parts"));
+    if (missing) return tell(std::format("Parts open. {} unconfirmed. Check again after loading.", missing));
+    tell("All standard vehicle mods unlocked. Reopen the shop.");
+}
+
 void VehicleSystems::locate() {
     int matches = 0;
     resolve = reinterpret_cast<Resolve>(patternFind("56 48 83 EC 20 E8 ? ? ? ? 48 85 C0 74 1E 48 89 C6 48 8B 00 BA A9 AA 20 F8 48 89 F1 FF 50 08 84 C0 74 09 48 89 F0", &matches));

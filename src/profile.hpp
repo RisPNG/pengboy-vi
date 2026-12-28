@@ -21,14 +21,26 @@ inline constexpr Temper tempers[] = {
 enum Account { Pocket, Stash, Checking, Savings, Accounts };
 inline constexpr std::array moneyAccounts{Pocket, Checking};
 inline constexpr const char* accounts[] = {"Wallet", "Stash", "BuckMe", "Family Savings"};
-enum Lock { FaceLock, ToneLock, HairLock, BodyLock, ClothingLock, Locks };
-inline constexpr const char* locks[] = {"Face", "Tone", "Hair", "Body", "Clothing"};
+enum Lock { FaceLock, ToneLock, HairLock, FacialHairLock, BodyLock, ClothingLock, Locks };
+inline constexpr std::array lookParts{FaceLock, ToneLock, HairLock, FacialHairLock, BodyLock, ClothingLock};
+inline constexpr const char* locks[] = {"Face", "Tone", "Hair", "Facial hair", "Body", "Clothing"};
+inline constexpr std::span completeLook{lookParts};
+inline constexpr auto lookOnly = completeLook.first<ClothingLock>();
+enum LocationMode { OriginalBanners, OnEntry, Always, LocationModes };
 
 struct Piece {
     Key item = 0, pack = 0, fit = 0;
     bool operator==(const Piece&) const = default;
 };
 static_assert(sizeof(Piece) == 12);
+
+struct BarberSelection {
+    Key kit = 0;
+    std::vector<Piece> pieces;
+    bool operator==(const BarberSelection&) const = default;
+};
+
+using FacialHair = std::array<std::optional<BarberSelection>, BarberParts>;
 
 struct WornGarment {
     Key category;
@@ -42,10 +54,17 @@ struct Appearance {
     int strength = 100, shade = 0, size = 100;
     bool undyed = false;
     std::array<Piece, Parts> parts{};
+    FacialHair facialHair{};
     std::map<Key, int> shape;
     std::vector<WornGarment> clothing;
     std::array<bool, Locks> hold{};
     bool operator==(const Appearance&) const = default;
+};
+
+struct SavedLook {
+    std::string name;
+    Appearance look;
+    bool operator==(const SavedLook&) const = default;
 };
 
 struct Balance {
@@ -77,6 +96,7 @@ struct Place {
 struct Profile : Toggles {
     MenuPosition menu;
     int speedUnit = 0, speedCorner = 3;
+    int locationBanner = OriginalBanners;
     static constexpr int maxMeters = 10000, maxQuantity = 24, maxMultiplier = 10;
     int moveMeters = 10, itemQuantity = 1;
     std::array<std::optional<Place>, 12> destinations{};
@@ -87,7 +107,7 @@ struct Profile : Toggles {
     std::array<int, Leads> temper{};
     int points = 100;
     std::array<Appearance, Leads> looks{};
-    std::array<std::optional<Appearance>, Leads> savedLooks{}, dressedLooks{};
+    std::array<std::array<std::optional<SavedLook>, 12>, Leads> savedLooks{};
     std::array<Balance, Leads> cash{};
     std::array<Balance, Accounts - 1> shared{};
     bool noMoneyLimit = false;

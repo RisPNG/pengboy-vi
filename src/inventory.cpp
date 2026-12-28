@@ -444,6 +444,7 @@ bool WardrobeRun::protectOutfit() {
 }
 
 void Runtime::startWardrobe(WardrobeAction action) {
+    if (modShop.running) return tell("Wait for vehicle mods to finish.");
     if (inventoryBusy) return tell("Wait for the inventory change to finish.");
     if (!ready || saving) return tell("Wait for free roam and for saving to finish.");
     if (closet.running) return tell("Finish or stop the current wardrobe change first.");

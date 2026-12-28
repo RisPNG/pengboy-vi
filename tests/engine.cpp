@@ -1,5 +1,6 @@
 #define VICEHOOK_BUILDING
 #include "engine.hpp"
+#include "game.hpp"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -20,6 +21,13 @@ VH_API uint64_t* nativeCall() {
     switch (native) {
     case 0x6F9A64F38E2B40A7ULL: result[0] = scene.loading; break;
     case 0x582C0998B0981713ULL: result[0] = scene.storyTime; break;
+    case 0x028F05B3DB4CB0FAULL:
+        if (!a && args[1] == scene.districtMessage) {
+            scene.lastCleared = scene.districtMessage;
+            scene.districtMessage = 0;
+            scene.pinned = false;
+        }
+        break;
     case 0x6471F11FF69D8A77ULL: result[0] = scene.player; break;
     case 0x9DB903CF05D701C5ULL: ++scene.requests; break;
     case 0x622A2E49ED7C4747ULL: result[0] = scene.modelReady; break;
@@ -84,6 +92,18 @@ VH_API uint64_t* nativeCall() {
         *reinterpret_cast<float*>(args[2]) = scene.waterZ;
         break;
     case 0x5C09919CEC2DCB5DULL: result[0] = scene.inventoryReady ? 0xc0000003U : 0xffffffffU; break;
+    case 0x966C9177B27F5C85ULL: result[0] = scene.inventoryReady && uint32_t(args[0]) == 0xc0000003U; break;
+    case 0x49FBF18A3B499F38ULL:
+    case 0x8A50F6947A775EB4ULL:
+        for (const auto& reward : ModShop::rewards) {
+            if (reward.repeatablePart && reward.repeatablePart == uint32_t(args[0]))
+                result[0] = std::find(scene.awards, scene.awards + scene.awardCount, reward.award) != scene.awards + scene.awardCount;
+        }
+        break;
+    case 0x97EF00AE2929FDB1ULL:
+        result[0] = uint32_t(args[0]) == 0xc0000003U &&
+            std::find(scene.awards, scene.awards + scene.awardCount, uint32_t(args[1])) != scene.awards + scene.awardCount;
+        break;
     case 0xE7A37576779202C1ULL:
         if (!scene.walletOnly && args[2] == 0x350bcc77 && args[3] == 0x3dabbfa7) {
             *reinterpret_cast<Key*>(args[4]) = 4;
@@ -341,7 +361,7 @@ VH_API BOOL cameraViewModeSet(int mode) {
 VH_API void logLine(const char*) {}
 VH_API void showNotification(const char*) {}
 VH_API uint32_t getGameVersion() { return scene.version; }
-VH_API void* getGameBase() { return nullptr; }
+VH_API void* getGameBase() { return scene.gameBase; }
 static uintptr_t resolveVehicle(const Vehicle* ref) {
     auto& car = scene.vehicles[ref->a];
     car.entityId = 0x40000 + uint32_t(ref->a);
@@ -521,6 +541,23 @@ VH_API BOOL pedWornEquip(Ped ped, const uint8_t* key) {
         id == 0x09002d44U ? categories[Dye] : categories[(id >> 8) & 3], {}, 1};
     constexpr Key clothing[] = {0x1b3e549c, 0x1d4c528a, 0xd7c6badd};
     if (id >= 0x750001 && id <= 0x750006) piece.category = clothing[(id - 0x750001) % 3];
+    switch (id) {
+    case 0x77c1f232: case 0xe771b938: piece.category = joaat("beard"); break;
+    case 0xb7b070c5: case 0xca49803a: piece.category = joaat("mustache"); break;
+    case 0x5bb615ac: piece.category = joaat("stubble"); break;
+    case 0x922b201d: case 0x5b204000: piece.category = joaat("beardcolor"); break;
+    case 0xbd83d07c: piece.category = joaat("chincolor"); break;
+    case 0x37c7ec24: piece.category = joaat("chopscolor"); break;
+    case 0x6d0dc655: piece.category = joaat("mustachecolor"); break;
+    case 0x7f2549e1: piece.category = joaat("stubblecolor"); break;
+    case 0xbdbfef4d: piece.category = joaat("browscolor"); break;
+    case 0x872c1332: piece.category = joaat("shades"); break;
+    case 0xd8ec3a1d: piece.category = joaat("hats"); break;
+    case 0xd51bd063: piece.category = joaat("wraps"); break;
+    case 0x55c9d860: piece.category = joaat("watches"); break;
+    case 0xc6aac15f: piece.category = 0xcc2298f7; break;
+    case 0x750007: piece.category = joaat("holstersleg"); break;
+    }
     std::memcpy(piece.key, key, 12);
     return TRUE;
 }
@@ -576,6 +613,13 @@ VH_API int wardrobeItems(Ped, uint32_t* items, int cap) {
     std::copy_n(scene.owned, std::min(scene.items, cap), items);
     return scene.items;
 }
+VH_API uint32_t itemAwardGrant(uint32_t award) {
+    ++scene.awardCalls;
+    if (!scene.inventoryReady || award == scene.refusedAward || scene.saving || scene.awardCount >= std::size(scene.awards)) return 0;
+    if (award != scene.pendingAward) scene.awards[scene.awardCount++] = award;
+    return 0x10000;
+}
+
 VH_API int itemCount(Ped, uint32_t item) {
     int total = int(std::count(scene.owned, scene.owned + scene.items, item));
     for (const auto& rec : scene.records) if (rec.id && rec.key == item) total += rec.quantity;

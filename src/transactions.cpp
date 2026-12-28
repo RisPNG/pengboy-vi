@@ -28,8 +28,7 @@ constexpr uint64_t kCommitRva = 0x00DAABA0;
 constexpr uint64_t kFreeRva = 0x04D9C130;
 constexpr uint64_t kNoItemIdRva = 0x0ABB6900;
 constexpr uint64_t kTxChangesOff = 0x16C;
-struct Sig { uint32_t rva; uint8_t b[12]; };
-constexpr Sig checks[] = {
+constexpr GameCode checks[] = {
     {uint32_t(kReadyRva), {0x48, 0x89, 0xD0, 0x48, 0x85, 0xD2, 0x74, 0x0A, 0x89, 0xCA, 0x48, 0x89}},
     {uint32_t(kEntityFromHandleRva), {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x17, 0x00, 0x00, 0x00, 0x48, 0x85, 0xC0}},
     {uint32_t(kPedEntityRva), {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x86, 0x8F, 0x1C, 0xFB, 0x48, 0x85}},
@@ -41,28 +40,13 @@ constexpr Sig checks[] = {
     {uint32_t(kCommitRva), {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xD6, 0x49, 0x8B}},
     {uint32_t(kFreeRva), {0xE9, 0x1B, 0x00, 0x00, 0x00, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC}},
 };
-constexpr Sig checkingCode[] = {
+constexpr GameCode checkingCode[] = {
     {uint32_t(kLocalInventory), {0x48, 0x8B, 0x05, 0x31, 0x87, 0xC7, 0x07, 0x48, 0x85, 0xC0, 0x74, 0x0B}},
     {uint32_t(kBankDefinition), {0x56, 0x48, 0x8B, 0x05, 0x58, 0xE8, 0x87, 0x07, 0x48, 0x85, 0xC0, 0x74}},
     {uint32_t(kFindHeld), {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xEC}},
     {uint32_t(kAddRemoval), {0xE9, 0x8B, 0xBC, 0x21, 0xFC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC}},
 };
 
-uintptr_t inventoryImage(bool checking) {
-    const auto base = reinterpret_cast<uintptr_t>(getGameBase());
-    if (!base || getGameVersion() != 1794606036) return 0;
-    uint32_t pe = 0, stamp = 0, size = 0;
-    if (!memRead(reinterpret_cast<const void*>(base + 0x3c), &pe, 4) || pe < 0x40 || pe > 0x1000 ||
-        !memRead(reinterpret_cast<const void*>(base + pe + 8), &stamp, 4) || stamp != 1794606036 ||
-        !memRead(reinterpret_cast<const void*>(base + pe + 0x50), &size, 4) || size < kNoItemIdRva + sizeof(Guid)) return 0;
-    const auto matches = [base](const Sig& sig) {
-        uint8_t bytes[sizeof sig.b];
-        return memRead(reinterpret_cast<const void*>(base + sig.rva), bytes, sizeof bytes) &&
-            std::memcmp(bytes, sig.b, sizeof bytes) == 0;
-    };
-    if (!std::ranges::all_of(checks, matches) || (checking && !std::ranges::all_of(checkingCode, matches))) return 0;
-    return base;
-}
 }
 
 bool InventoryTransaction::open(uintptr_t base, uintptr_t inventory) {
@@ -160,7 +144,7 @@ BankResult InventoryTransaction::transfer(int64_t amount, const void* checking) 
 }
 
 BankResult changeChecking(int64_t amount) {
-    const auto base = inventoryImage(true);
+    const auto base = gameImage(checks, checkingCode);
     if (!base) return BankResult::Unsupported;
     using LocalInventory = uintptr_t(__fastcall*)();
     using Definition = const void*(__fastcall*)(Key);
@@ -175,7 +159,7 @@ BankResult changeChecking(int64_t amount) {
 }
 
 int addInventoryItems(Ped who, const Key* items, int count) {
-    const auto base = inventoryImage(false);
+    const auto base = gameImage(checks);
     if (!base || !items || count <= 0 || count > Profile::maxQuantity) return -1;
     using PedEntity = uintptr_t(__fastcall*)(const Ped*);
     using EntityFromHandle = uintptr_t(__fastcall*)(uint32_t);

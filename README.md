@@ -8,7 +8,7 @@
 
 ### Keep the haircut. Let the story change the outfit.
 
-Jason and Lucia each have two look slots. Save a face, hairstyle, skin tone, and build in one. Save the whole look with clothes in the other. You can lock just the parts you want to keep when you switch characters.
+Save a complete appearance in any of 12 slots per character. Restore the whole outfit down to the hat and glasses, keep today’s clothes, or load a single feature. Give Jason his old beard back without changing his haircut. Each feature carries its own lock.
 
 ### Get back to a favourite spot
 
@@ -58,7 +58,7 @@ The game keeps running while the menu is open. The keyboard and mouse control Pe
 
 In **Money**, set a [target amount](dev/README.md#money) for each character's **Wallet** or for shared **BuckMe** checking. **Set balance** applies it once. **Restore on load** applies it when you load a save and lets you spend normally. **Hold exact balance** returns the balance to your target after purchases and earnings. A lower target takes money out.
 
-**The game** can save changes to money, inventory, wardrobe ownership, and map discovery. Resetting the trainer cannot undo those changes. Keep your earlier save, especially before removing items or unlocking the wardrobe.
+**The game** can save changes to money, inventory, wardrobe ownership, vehicle mod unlocks, and map discovery. Resetting the trainer cannot undo those changes. Keep your earlier save, especially before removing items or unlocking the wardrobe.
 
 To update, run the installer again with the game closed. It keeps your profile and backs up replaced files. To disable Peng Boy, rename `mods\PengBoy.asi` to `PengBoy.asi.disabled` while the game is closed.
 

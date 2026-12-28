@@ -131,7 +131,6 @@ void Menu::filter() {
     auto& view = stack.back();
     view.matches.clear();
     view.selected = view.first = 0;
-    const bool byValue = view.page == &pages.at("keys") || view.page == &pages.at("places");
     const auto matches = [&view](const std::string& text) {
         return std::search(text.begin(), text.end(), view.search.begin(), view.search.end(),
             [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); }) != text.end();
@@ -142,7 +141,7 @@ void Menu::filter() {
                 if (matches(choice.title)) view.matches.push_back(&choice);
             continue;
         }
-        if (!view.search.empty() && !matches(item.title) && !(byValue && item.value && matches(item.value()))) continue;
+        if (!view.search.empty() && !matches(item.title) && !(view.page->searchValues && item.value && matches(item.value()))) continue;
         view.matches.push_back(&item);
     }
 }
@@ -200,7 +199,7 @@ void Menu::close() {
     stack.clear();
     game.blocked = false;
     number.reset();
-    renaming.reset();
+    renaming = nullptr;
     binding = confirmation = nullptr;
     held = 0;
     game.commit();
@@ -550,13 +549,12 @@ void Menu::dispatch(DWORD vk, bool repeat) {
             if (accept) {
                 const auto start = nameDraft.find_first_not_of(' ');
                 if (start == std::string::npos) return;
-                auto& place = *game.profile.destinations[*renaming];
-                place.name = nameDraft.substr(start, nameDraft.find_last_not_of(' ') - start + 1);
+                *renaming = nameDraft.substr(start, nameDraft.find_last_not_of(' ') - start + 1);
                 game.dirty = true;
                 game.commit();
-                game.tell(game.dirty ? "Could not save this name to disk." : "Saved " + place.name + ".");
+                game.tell(game.dirty ? "Could not save this name to disk." : "Saved " + *renaming + ".");
             }
-            renaming.reset();
+            renaming = nullptr;
             return;
         }
         if (!renaming && (accept || up || downKey)) {
@@ -593,7 +591,7 @@ void Menu::dispatch(DWORD vk, bool repeat) {
             if (stack.back().page == &pages.at("keys")) {
                 shortcutPage();
                 filter();
-            } else if (stack.back().page == &pages.at("places") && !stack.back().search.empty()) filter();
+            } else if (stack.back().page->searchValues && !stack.back().search.empty()) filter();
         }
         return;
     }

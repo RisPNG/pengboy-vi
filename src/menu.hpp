@@ -39,6 +39,7 @@ struct Page {
     std::vector<Option> items{};
     bool searchChildren = false;
     const char* icon = nullptr;
+    bool searchValues = false;
 };
 
 struct NumberEntry {
@@ -114,7 +115,7 @@ private:
     Option* confirmation = nullptr;
     int confirmingLead = -1;
     std::optional<NumberEntry> number;
-    std::optional<size_t> renaming;
+    std::string* renaming = nullptr;
     std::string nameDraft;
     bool removing = false;
     struct VehiclePrompt {

@@ -346,7 +346,7 @@ void Menu::draw() {
             message = std::format("{}  /  {}     Step  {}\nEnter a number from 1 to {}.", entry.title, entry.entered, entry.place, entry.maximum);
         ink = theme::accent;
     } else if (renaming) {
-        message = "Enter a location name. Use Backspace to edit.";
+        message = "Enter a name. Use Backspace to edit.";
         ink = theme::accent;
     } else if (game.now < game.noticeUntil && !game.notice.empty()) {
         message = game.notice;

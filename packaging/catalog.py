@@ -147,6 +147,8 @@ with output.open('w', encoding='utf-8', newline='\n') as out:
                 continue
             clothing.add(int(key, 16))
     assert clothing and not clothing.intersection((0x378ad10c, 0x2b7f9bc8, 0x864b03ae, 0x83bc550a))
+    piercings = next(i for i, (name, _) in enumerate(categories) if name == 'Piercings & Earrings')
+    out.write(f'constexpr uint8_t piercings = {piercings};\n')
     out.write('constexpr Key clothingCategories[] = {\n')
     for category in sorted(clothing):
         out.write(f'    0x{category:08x},\n')

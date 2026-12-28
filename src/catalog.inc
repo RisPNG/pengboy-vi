@@ -2663,6 +2663,7 @@ constexpr Tone tones[] = {
     {0x44D55285, 0xC3906AFF},
     {0x4C937E3F, 0xCCA072FF},
 };
+constexpr uint8_t piercings = 39;
 constexpr Key clothingCategories[] = {
     0x041e206d,
     0x05028601,
