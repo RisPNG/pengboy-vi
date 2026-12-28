@@ -8,6 +8,8 @@ The credits for **worldsmith by worldsmithh** and **KLVS and Z-ROX** also appear
 
 ## Artwork, SDK, and research
 
+The [Anachronic patches](../dev/README.md#anachronic) modify the renderer and input code from [1.0.2](https://git.gtahub.st/LITH/anachronic/releases/tag/v1.0.2) and [1.0.3](https://git.gtahub.st/LITH/anachronic/releases/tag/v1.0.3), by LITH and the Anachronic and Hustler contributors, under GPL-3.0-or-later. The changes dated 28 December 2026 let Peng Boy refresh facial geometry and show the selected prompts and keyboard bindings in the game settings. The upstream source archives include `game/CREDITS.md` and `game/LICENSE`.
+
 - [With Icons, Plush](https://withicons.com/icons.html?style=plush), with icons contributors, MIT. The 64 px PNGs in `assets/icons` come from the [Plush PNG set](https://withicons.com/downloads/with-icons-plush-png-64.zip). See WithIcons.txt.
 - [Xelu's free controller and key prompts](https://thoseawesomeguys.com/prompts/), Those Awesome Guys, CC0. The keyboard and mouse buttons in `assets/prompts` use the light set. See Xelu.txt.
 - VODKA v0.9.0 [mouse look](https://git.gtahub.st/skuza/vodka/src/tag/v0.9.0/crates/larp-hle/src/mouselook.rs) and [mouse and keyboard controls](https://git.gtahub.st/skuza/vodka/src/tag/v0.9.0/crates/larp-hle/src/modules/gameinput/mnk.rs) document the raw mouse receiver and F6 behavior. Peng Boy uses the Windows [GetMsgProc](https://learn.microsoft.com/en-us/windows/win32/winmsg/getmsgproc) callback to pause camera movement while the menu owns input.
@@ -27,5 +29,6 @@ The credits for **worldsmith by worldsmithh** and **KLVS and Z-ROX** also appear
 | --- | --- |
 | CharacterCreator.zip, v1.0 | `71d99f5d5406ab04206cb908da0657ea8049727e32eae7398d3a356d2a039a0c` |
 | ViceHook-0.29.2-windows-x64.zip | `b259d1b9e0b840665075d0ab5bfd0a53a9cb8e09b28ffa24d266009676b8dd56` |
+| [ViceHook-0.36.0-windows-x64.zip](https://github.com/0x000NULL/vicehook/releases/tag/v0.36.0) (runtime) | `327f61c78a29b6a2cea4ffe23f5f874ee2fd238bcc43ca085907a323a97c41f0` |
 
 See the [developer guide](../dev/README.md#rebuild-the-catalogue) for catalogue generation. No game models, textures, or saves are included.

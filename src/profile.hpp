@@ -113,7 +113,7 @@ inline constexpr Switch switches[] = {
     {"focus", "Infinite focus", "Recharges focus when the story makes it available.", &Toggles::focus},
     {"ammo", "Infinite reserve ammo", "Refills spare rounds. Reload your weapon as usual.", &Toggles::ammo},
     {"air", "Never drown", "Keep selected characters breathing underwater. Release this to resume normal swimming.", &Toggles::air},
-    {"noVignette", "Remove vignette", "Requires a launcher that reads this setting. Otherwise, use VODKA's F10 Picture settings and restart.", &Toggles::noVignette, Switch::Renderer},
+    {"noVignette", "Remove vignette", "Requires a launcher that reads this setting. Otherwise, use the F10 picture settings and restart.", &Toggles::noVignette, Switch::Renderer},
     {"invincible", "Invincible", "Block damage to selected characters. Full health refills health separately.", &Toggles::invincible},
     {"fuel", "Infinite fuel", "Tops up the vehicle you are in. Other vehicles keep their fuel.", &Toggles::fuel, Switch::Vehicle},
     {"autoNitrous", "Auto-fit nitrous", "Fit a temporary kit in each vehicle you enter. Keep existing boost parts. Accelerate and press L3 or the horn key.", &Toggles::autoNitrous, Switch::Vehicle},

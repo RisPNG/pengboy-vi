@@ -8,7 +8,9 @@ Peng Boy is a Windows x64 ViceHook plugin for the Xbox Series 1.0.2.1 build of G
 
 Follow the [installation steps](../README.md#install) with the game closed. The release ZIP contains the plugin, artwork, notices, documentation, installer, and corresponding source. The GitHub source archives require a build.
 
-The installer checks the Windows x64 ViceHook 0.29.2 DLL against its SHA-256, copies the plugin and its files, and verifies the copies. It saves replaced files in a dated directory under `PengBoy backups` beside `mods`. If the previous installation uses `VictoryTrainer.asi`, the installer moves that file to the backup and copies its profile only if Peng Boy has none.
+The installer checks the Windows x64 ViceHook 0.36.0 DLL against its SHA-256, copies the plugin and its files, and verifies the copies. It saves replaced files in a dated directory under `PengBoy backups` beside `mods`. If the previous installation uses `VictoryTrainer.asi`, the installer moves that file to the backup and copies its profile only if Peng Boy has none.
+
+The plugin still builds against the 0.29.2 SDK. The newer loader reduces the time spent checking memory during repeated appearance updates. For frame timing, set `perf_log=1` in the `[debug]` section of `mods\ViceHook.ini` and check `mods\ViceHook.log` after the save finishes loading.
 
 | Path relative to the runtime | Purpose |
 | --- | --- |
@@ -77,9 +79,9 @@ Soft and **Time & weather > Clock > System** wait for ViceHook to report that th
 ### Camera and screen edges
 
 - **Player > Recover camera** is a one-time action for a view stuck after a scene. Use it once you are back in free roam. It releases a rendering script camera and streaming focus, briefly requests third person on foot, then checks the view after giving control back. It leaves movement, collision, and vehicle view preferences alone. It can interrupt scripted shots if used during a scene. If another mod keeps forcing first person, switch that off first. Press **Tab** on the row to bind a key you can use when the gameplay camera is stuck.
-- **Player > Remove vignette** stores a preference in the trainer profile. VODKA reads picture settings at startup. If your launcher reads `noVignette`, restart after changing the setting. Otherwise, open **F10 > Picture**, turn off **Vignette**, **Dark screen edges**, and **Aim and speed vignette**, then restart the game. If the edges show square blocks, restore those settings and restart.
+- **Player > Remove vignette** stores a preference in the trainer profile. The renderer reads picture settings at startup. If your launcher reads `noVignette`, restart after changing the setting. Otherwise, open **F10 > Picture**, turn off **Vignette**, **Dark screen edges**, and **Aim and speed vignette**, then restart the game. If the edges show square blocks, restore those settings and restart.
 
-Peng Boy checks the environment variables supplied at launch. **On (restart)** or **Off (restart)** means the saved preference differs from the values the plugin detected. If you set the options through F10 alone, the label can still show a pending restart. For a custom PowerShell launcher, put this after its environment setup and before starting VODKA. Set `$runtime` to the folder containing `mods`. Each new launch should start with your usual picture settings.
+Peng Boy checks the environment variables supplied at launch. **On (restart)** or **Off (restart)** means the saved preference differs from the values the plugin detected. If you set the options through F10 alone, the label can still show a pending restart. For a custom PowerShell launcher, put this after its environment setup and before starting the game. Set `$runtime` to the folder containing `mods`. Each new launch should start with your usual picture settings.
 
 ```powershell
 $profilePath = Join-Path $runtime 'mods\PengBoy\profile.ini'
@@ -114,7 +116,7 @@ Whole looks and working choices share your private trainer profile across game s
 
 **Head item** replaces the whole head piece and can change the colour at the neck. To go back to face shaping, choose **Use original head**, let the game put it back, then select the donor under **Face features** again.
 
-Face transfer and numerical tone support the VODKA 0.9.0 and 0.9.1 renderers. Face transfer loads a hidden donor briefly, copies compatible facial geometry in memory and removes the donor. The plugin checks the character, mesh, and renderer before each update. Numerical tone uses additional colour layers in memory. If **Unavailable** or **Renderer unavailable** persists, leave that lock off. Check the log and try **Reapply saved** in free roam once loading finishes. Both effects leave game files intact.
+Face transfer and numerical tone work on VODKA 0.9.0 and 0.9.1 and on [Anachronic with the matching renderer patch](#anachronic). Face transfer loads a hidden donor briefly, copies compatible facial geometry in memory, and removes the donor. The plugin checks the character, mesh, and renderer before each update. Numerical tone uses additional colour layers in memory. If **Unavailable** or **Renderer unavailable** persists, leave that lock off. Check the log and try **Reapply saved** in free roam once loading finishes. Both effects leave game files intact.
 
 The plugin checks the active character, the other lead, and matching actors dressed by the game. It checks for the selected item before removing another item in the same slot. It checks hair and dye before face geometry. A transferred hair lock without a saved item learns the first stable salon style on the active lead. A clothing lock can replace a required mission uniform. Release it for dress-code objectives. Reapplying a change can take time while assets stream. A pre-rendered sequence, different model, hat variant, animation, or script that keeps replacing the same piece can still look different. A lock cannot edit a recorded scene.
 
@@ -155,7 +157,7 @@ Open **F2 > Teleport** on foot or in the driver's seat. Your vehicle travels wit
 
 ## Reset all effects
 
-Choose **F2 > Settings > Reset all effects** and confirm. If you also changed VODKA picture settings, restore them and restart. The reset releases the camera and switches off Peng Boy's player and vehicle assists, Fun Bullets, clock and weather overrides, money locks, wanted level locks, relationship and professionalism holds, and both characters' appearance locks. It returns player size to normal and stops queued actions, wardrobe batches, and map sweeps. Both slots for each character, saved locations, shortcut assignments, menu position, and money targets stay saved.
+Choose **F2 > Settings > Reset all effects** and confirm. If you also changed picture settings in the renderer, restore them and restart. The reset releases the camera and switches off Peng Boy's player and vehicle assists, Fun Bullets, clock and weather overrides, money locks, wanted level locks, relationship and professionalism holds, and both characters' appearance locks. It returns player size to normal and stops queued actions, wardrobe batches, and map sweeps. Both slots for each character, saved locations, shortcut assignments, menu position, and money targets stay saved.
 
 The reset releases control to the game. It cannot reverse completed transactions, discoveries, or unlocks. Equipped pieces and body values may remain visible until the game changes them. Loading a saved look restores the locks and size stored in that slot.
 
@@ -179,10 +181,35 @@ To undo the transfer, close the game, disable Peng Boy and keep a copy of the cu
 | The menu says **GAME CHANGES OFF** | ViceHook reported an unsupported game version. Check the game build before making changes. |
 | A face or tone stays unavailable | Use a supported renderer and let the character finish loading in free roam. Check **Reapply saved** before enabling a lock. |
 | A mission stalls | Release clothing and wanted locks and give the story control over the clock. If you already changed an item required by the mission, return to a separate save. |
-| The mouse moves after closing the menu but the camera stays still | In VODKA, press F6 in free roam to capture the mouse again. |
+| The mouse moves after closing the menu but the camera stays still | Press F6 in free roam to capture the mouse again. |
 | A picture setting still says **(restart)** | Check the [startup settings](#camera-and-screen-edges) and restart the runtime. |
 
 For a [bug report](https://github.com/RisPNG/pengboy-vi/issues), include the version in **Settings > Profile**, the game and loader versions, and the steps that reproduce it. If a log helps, share the relevant lines after removing personal paths. Keep saves and profiles private.
+
+## Anachronic
+
+The stock renderer can load Peng Boy and adjust skin tone. Face transfer also needs the renderer to update its copy of the edited vertices. Each patch adds `hustler_refresh_vertices_v1`, which checks that a live buffer still covers the requested range before it copies any bytes. Peng Boy rolls back an edit if the renderer declines it. VODKA 0.9.0 and 0.9.1 keep their original checks.
+
+| Anachronic source | Matching patch |
+| --- | --- |
+| [1.0.3](https://git.gtahub.st/LITH/anachronic/releases/tag/v1.0.3) | [anachronic-1.0.3.patch](anachronic-1.0.3.patch) |
+| [1.0.2](https://git.gtahub.st/LITH/anachronic/releases/tag/v1.0.2) | [anachronic-1.0.2.patch](anachronic-1.0.2.patch) |
+
+Extract the source archive for your version and put the matching patch beside the `game` directory. Run the commands below from that directory with its bundled dependencies, Visual Studio C++ tools, and the Rust toolchain in `rust-toolchain.toml`. Set `$version` to match your source. Apply the patch once to clean source.
+
+```powershell
+$version = '1.0.3'
+git apply --check --ignore-space-change "../anachronic-$version.patch"
+git apply --ignore-space-change "../anachronic-$version.patch"
+$env:HUSTLER_BUILD_ID = "$version+pengboy.1"
+cargo test --locked --offline -p hustler-input -p hustler-pc --lib -- render::buffers::tests panels::controls::tests pc_config::tests prompts::tests --test-threads=1
+$env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$($PWD.Path)=."
+cargo build --release --locked --offline -p hustler-game --lib
+```
+
+Close the game before replacing `bin\hustler_game.dll` with `target\release\hustler_game.dll`. Keep the original available for rollback. Use only the matching Anachronic build. Run the normal preparation for that build on your own PC. The standalone trainer ZIP contains the plugin and both patches. The installer leaves the installed renderer alone.
+
+The shared launcher selects the prompt set with `LARP_PROMPTS` and enables `LARP_NATIVE_PC_CONFIG=1`. **Pause > PC Config > Controls > Mouse and keyboard** and **F10 > Keys and mouse** show the selected prompt set. Use the **KB/M** tabs beside **Controls** to check the current assignments. Edit them in F10 and reopen PC Config to see the changes. The controller layout in the standard game settings still describes the gamepad.
 
 ## Build and test
 

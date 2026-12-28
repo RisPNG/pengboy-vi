@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <optional>
 #include <set>
 #include <unordered_set>
 
@@ -168,14 +169,26 @@ Transfer blendFeatures(const Geometry& original, const Geometry& source, int str
 namespace {
 constexpr uint64_t storyHeader = 0x03d6c42600004042ULL;
 struct Window { uintptr_t cpu, size, gpu; };
-using Refresh = void (__fastcall*)(const Window*, uint64_t, uint64_t);
+struct VertexUpload {
+    using Native = bool (WINAPI*)(uint64_t, uint64_t);
+    Native native = nullptr;
+    void (__fastcall* streamed)(const Window*, uint64_t, uint64_t) = nullptr;
+    Window window{};
+
+    bool present(uintptr_t address, size_t bytes) const;
+};
 bool rendererFault = false;
 
-Refresh renderer(Window& window) {
-    if (rendererFault || getGameVersion() != 1794606036) return nullptr;
+std::optional<VertexUpload> renderer() {
+    if (rendererFault || getGameVersion() != 1794606036) return {};
+    if (auto module = GetModuleHandleW(L"hustler_game.dll")) {
+        const auto refresh = GetProcAddress(module, "hustler_refresh_vertices_v1");
+        if (!refresh) return {};
+        return VertexUpload{std::bit_cast<VertexUpload::Native>(refresh)};
+    }
     const auto host = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     const auto game = reinterpret_cast<uintptr_t>(getGameBase());
-    if (!host || !game) return nullptr;
+    if (!host || !game) return {};
     struct Renderer {
         uint32_t stamp, size, refresh, slots;
         uint8_t savedAddress, emptyAddress, emptyLength;
@@ -187,9 +200,9 @@ Refresh renderer(Window& window) {
     uint32_t pe = 0, stamp = 0, size = 0;
     if (!memRead(reinterpret_cast<void*>(host + 60), &pe, 4) || pe < 64 || pe > 4096 ||
         !memRead(reinterpret_cast<void*>(host + pe + 8), &stamp, 4) ||
-        !memRead(reinterpret_cast<void*>(host + pe + 80), &size, 4)) return nullptr;
+        !memRead(reinterpret_cast<void*>(host + pe + 80), &size, 4)) return {};
     const auto version = std::ranges::find(versions, stamp, &Renderer::stamp);
-    if (version == std::end(versions) || version->size != size) return nullptr;
+    if (version == std::end(versions) || version->size != size) return {};
     const uint8_t prologue[] = {
         0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xec, 0xb8,
         0x00, 0x00, 0x00, 0x48, 0x8d, 0xac, 0x24, 0x80, 0x00, 0x00, 0x00, 0x48, 0xc7, 0x45, 0x30, 0xfe,
@@ -197,18 +210,19 @@ Refresh renderer(Window& window) {
         0x4c, 0x89, 0xc6, 0x4d, 0x85, 0xc0, 0x0f, 0x84, version->emptyLength, 0x01, 0, 0
     };
     uint8_t observed[sizeof prologue];
-    Window slotsInUse{};
+    Window slotsInUse{}, window{};
     if (!memRead(reinterpret_cast<void*>(host + version->refresh), observed, sizeof observed) ||
         std::memcmp(prologue, observed, sizeof observed) ||
         !memRead(reinterpret_cast<void*>(host + version->slots), &slotsInUse, sizeof slotsInUse) ||
         slotsInUse.cpu != game + 0x9e1dac0 || slotsInUse.size != game + 0x9e1dac8 || slotsInUse.gpu != game + 0x9e1dad0 ||
-        !memRead(reinterpret_cast<void*>(slotsInUse.cpu), &window, sizeof window) || !window.size) return nullptr;
-    return reinterpret_cast<Refresh>(host + version->refresh);
+        !memRead(reinterpret_cast<void*>(slotsInUse.cpu), &window, sizeof window) || !window.size) return {};
+    return VertexUpload{nullptr, reinterpret_cast<decltype(VertexUpload::streamed)>(host + version->refresh), window};
 }
 
-bool present(Refresh refresh, const Window& window, uintptr_t location, size_t length) {
+bool VertexUpload::present(uintptr_t address, size_t bytes) const {
     __try {
-        refresh(&window, location, length);
+        if (native) return native(address + sizeof(Surface), bytes);
+        streamed(&window, address, sizeof(Surface) + bytes);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         rendererFault = true;
@@ -344,15 +358,14 @@ bool showFeatures(const Portrait& head, int who, const std::vector<uint64_t>& po
     if (leadFor(head.actor) != who) return false;
     const auto roots = displayedModels(head.actor);
     if (std::ranges::find(roots, head.root) == roots.end()) return false;
-    Window window{};
-    const auto refresh = renderer(window);
+    const auto upload = renderer();
     const auto& before = head.applied.empty() ? head.original.positions : head.applied;
-    if (!refresh || before.size() != positions.size() || !head.holds(before)) return false;
+    if (!upload || before.size() != positions.size() || !head.holds(before)) return false;
     const size_t size = positions.size() * sizeof(uint64_t);
-    auto* data = reinterpret_cast<void*>(head.address + 0x80);
+    auto* data = reinterpret_cast<void*>(head.address + sizeof(Surface));
     if (!memWrite(data, positions.data(), size)) return false;
     if (!head.holds(positions)) return false;
-    if (!present(refresh, window, head.address, 0x80 + size)) {
+    if (!upload->present(head.address, size)) {
         if (head.holds(positions)) memWrite(data, before.data(), size);
         return false;
     }
@@ -400,8 +413,7 @@ void Runtime::maintainFace(Ped ped, int who, bool primary, bool apply) {
         requested = false;
         tell(reason);
     };
-    Window window{};
-    if (!renderer(window)) {
+    if (!renderer()) {
         if (rendererFault) return decline("Renderer refresh failed. Face changes stopped.");
         if (apply || note != "Renderer unavailable") {
             note = "Renderer unavailable";

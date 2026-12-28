@@ -120,7 +120,7 @@ void Menu::routeCameraMouse(bool menuOpen) {
             wchar_t name[64]{};
             if (!GetClassNameW(device.hwndTarget, name, static_cast<int>(std::size(name)))) continue;
             const std::wstring_view kind(name);
-            dedicated = kind == L"VodkaRawMouseInput";
+            dedicated = kind == L"VodkaRawMouseInput" || kind == L"HustlerRawMouseInput";
             if (dedicated || kind == L"sgaWindowClass") target = device.hwndTarget;
             break;
         }
@@ -142,7 +142,7 @@ void Menu::routeCameraMouse(bool menuOpen) {
         return;
     }
     cameraWindow = target;
-    logLine(dedicated ? "[PengBoy] Mouse look paused on the VODKA mouse thread." : "[PengBoy] Mouse look paused on the game window.");
+    logLine(dedicated ? "[PengBoy] Mouse look paused on the dedicated mouse thread." : "[PengBoy] Mouse look paused on the game window.");
 }
 
 void Menu::close() {

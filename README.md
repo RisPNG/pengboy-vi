@@ -22,7 +22,9 @@ Give both leads infinite stamina and spare ammo, or keep the effects on the char
 
 ## Install
 
-You need the **Xbox Series 1.0.2.1** build running on **Windows x64** with [ViceHook 0.29.2](https://github.com/0x000NULL/vicehook/releases/tag/v0.29.2). The game, runtime, and loader are separate. Face transfer and skin tone adjustments support VODKA 0.9.0 and 0.9.1.
+You need the **Xbox Series 1.0.2.1** build running on **Windows x64** with [ViceHook 0.36.0](https://github.com/0x000NULL/vicehook/releases/tag/v0.36.0). The game, runtime, and loader are separate.
+
+Face transfer works on VODKA 0.9.0 and 0.9.1. On Anachronic 1.0.2 and 1.0.3, you can adjust skin tone with the stock renderer. Face transfer requires the [matching renderer patch](dev/README.md#anachronic).
 
 1. Make a separate manual save and close the game.
 2. Download the **PengBoy-...-win64.zip** asset from the [latest release](https://github.com/RisPNG/pengboy-vi/releases/latest) and extract it to a temporary folder.

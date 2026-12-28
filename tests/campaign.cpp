@@ -2022,7 +2022,7 @@ static void mouseControls() {
     REQUIRE(!scene.owner && !game.blocked && scene.freed == scene.textures && scene.releases == scene.nextClaim);
 }
 
-static void cameraMouse() {
+static void cameraMouse(const wchar_t* receiverClass) {
     auto game = start();
     Keyboard keys(game);
     scene.artwork = true;
@@ -2034,7 +2034,7 @@ static void cameraMouse() {
         WNDCLASSW kind{};
         kind.lpfnWndProc = DefWindowProcW;
         kind.hInstance = GetModuleHandleW(nullptr);
-        kind.lpszClassName = L"VodkaRawMouseInput";
+        kind.lpszClassName = receiverClass;
         RegisterClassW(&kind);
         const auto camera = CreateWindowExW(0, kind.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, kind.hInstance, nullptr);
         const auto overlay = CreateWindowExW(0, L"Static", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, kind.hInstance, nullptr);
@@ -3412,7 +3412,10 @@ int main(int argc, char** argv) {
                 {"camera_recovery", [&] { cameraRecovery(folder); }}, {"vignette", [&] { vignetteRemoval(folder); }},
                 {"profiles", [&] { persistence(folder); }}, {"appearance", [&] { appearance(folder); }},
                 {"player_world", metersAndWorld}, {"economy_wardrobe", moneyAndWardrobe}, {"menu", [&] { controls(folder); }},
-                {"menu_position", [&] { menuPosition(folder); }}, {"mouse", mouseControls}, {"camera_mouse", cameraMouse},
+                {"menu_position", [&] { menuPosition(folder); }}, {"mouse", mouseControls},
+                {"camera_mouse", [] {
+                    for (auto name : {L"VodkaRawMouseInput", L"HustlerRawMouseInput"}) cameraMouse(name);
+                }},
                 {"vehicle_actions", vehicleActions}, {"vehicle_targeting", vehicleTargeting},
                 {"event_vehicles", eventVehicles}, {"auto_nitrous", [&] { autoNitrous(folder); }},
                 {"vehicle_security", vehicleSecurity}, {"police_actions", policeActions},

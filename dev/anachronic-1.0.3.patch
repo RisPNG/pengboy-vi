@@ -1,0 +1,436 @@
+diff --git a/crates/hustler-input/src/mnk.rs b/crates/hustler-input/src/mnk.rs
+--- a/crates/hustler-input/src/mnk.rs
++++ b/crates/hustler-input/src/mnk.rs
+@@ -251,6 +251,14 @@
+ impl PromptMode {
+     pub const ALL: [Self; 4] = [Self::Auto, Self::Keys, Self::Xbox, Self::PlayStation];
+
++    /// A launch choice takes precedence over the shared bindings in both the game and its settings.
++    pub fn from_launch(value: &str) -> Option<Self> {
++        match value.trim().to_ascii_lowercase().as_str() {
++            "0" | "off" | "none" => Some(Self::Xbox),
++            _ => Self::parse(value),
++        }
++    }
++
+     pub const fn as_str(self) -> &'static str {
+         match self {
+             Self::Auto => "auto",
+@@ -327,40 +335,40 @@
+ }
+
+ pub const CONTROLS: &[ControlMeta] = &[
+-    ControlMeta { key: "MoveUp", aliases: &[], label: "Move / Gas (LS Up)", about: "Move forward on foot, accelerate in vehicles when KeyboardDriving=1.", default_text: "W" },
+-    ControlMeta { key: "MoveDown", aliases: &[], label: "Back / Brake (LS Down)", about: "Move backward on foot, brake/reverse in vehicles when KeyboardDriving=1.", default_text: "S" },
++    ControlMeta { key: "MoveUp", aliases: &[], label: "Forward / Accelerate", about: "Move forward on foot or accelerate with keyboard driving on.", default_text: "W" },
++    ControlMeta { key: "MoveDown", aliases: &[], label: "Back / Brake", about: "Move backward on foot or brake and reverse with keyboard driving on.", default_text: "S" },
+     ControlMeta { key: "MoveLeft", aliases: &[], label: "Strafe / Steer Left", about: "Left stick left.", default_text: "A" },
+     ControlMeta { key: "MoveRight", aliases: &[], label: "Strafe / Steer Right", about: "Left stick right.", default_text: "D" },
+-    ControlMeta { key: "Sprint", aliases: &[], label: "Auto-Sprint (Optional)", about: "Optional dedicated sprint key while moving (uses SprintMode: tap/holda/click/hold). Default none since A = Shift, Enter.", default_text: "none" },
+-    ControlMeta { key: "RT", aliases: &[], label: "Shoot / Right Trigger", about: "Hold O for half RT. Add Alt (RightStickMouse) outside paired prompts or in vehicles. Top-row 9/0 lower/raise. Release O to reset. Free keys only.", default_text: "Mouse1" },
+-    ControlMeta { key: "LT", aliases: &[], label: "Aim / Left Trigger", about: "Hold U for half LT. Add Alt (RightStickMouse) outside paired prompts or in vehicles. Top-row 7/8 lower/raise. Release U to reset. Free keys only.", default_text: "Mouse2" },
+-    ControlMeta { key: "A", aliases: &[], label: "Sprint / Confirm (A)", about: "Xbox A button: sprint/run, swim faster, confirm in menus (Shift + Enter by default).", default_text: "Shift, Enter" },
+-    ControlMeta { key: "B", aliases: &[], label: "Reload / Cancel (B)", about: "Xbox B button (reload, cancel/back).", default_text: "R, Backspace" },
+-    ControlMeta { key: "X", aliases: &[], label: "Jump / Melee (X)", about: "Xbox X button (jump, climb, boat jump, Auto Drive, Camera 1/2/3 on Hold Down, drive-by weapon switch).", default_text: "Space, X" },
+-    ControlMeta { key: "Y", aliases: &[], label: "Enter / Exit Vehicle (Y)", about: "Xbox Y button.", default_text: "F" },
+-    ControlMeta { key: "LB", aliases: &[], label: "Weapon Wheel / Loadout (LB)", about: "Xbox Left Bumper.", default_text: "Tab" },
+-    ControlMeta { key: "RB", aliases: &[], label: "Cover / Car Fire (RB)", about: "Xbox Right Bumper.", default_text: "Q, Mouse5" },
+-    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Gear (LS)", about: "Crouch on foot. Driving uses Shift/Ctrl to lean. In flight dedicated pitch keys take priority.", default_text: "Ctrl" },
+-    ControlMeta { key: "RS", aliases: &[], label: "Look Behind (RS)", about: "Xbox Right Stick click.", default_text: "C, Mouse3" },
+-    ControlMeta { key: "Focus", aliases: &[], label: "Focus / Special (LS+RS)", about: "1-button LS + RS press simultaneously.", default_text: "CapsLock, Mouse4" },
+-    ControlMeta { key: "Menu", aliases: &[], label: "Pause / Menu (Start)", about: "Open pause menu.", default_text: "Esc" },
+-    ControlMeta { key: "View", aliases: &[], label: "Camera / Map (View)", about: "Cycle camera distance or open map in aircraft.", default_text: "V" },
++    ControlMeta { key: "Sprint", aliases: &[], label: "Auto-Sprint", about: "An optional separate key for sprinting while moving.", default_text: "none" },
++    ControlMeta { key: "RT", aliases: &[], label: "Shoot", about: "Hold O for partial pressure. Use 9 and 0 to adjust. Add Alt outside paired prompts or in vehicles.", default_text: "Mouse1" },
++    ControlMeta { key: "LT", aliases: &[], label: "Aim", about: "Hold U for partial pressure. Use 7 and 8 to adjust. Add Alt outside paired prompts or in vehicles.", default_text: "Mouse2" },
++    ControlMeta { key: "A", aliases: &[], label: "Sprint / Confirm", about: "Run, swim faster or confirm an option in menus.", default_text: "Shift, Enter" },
++    ControlMeta { key: "B", aliases: &[], label: "Reload / Cancel", about: "Reload your weapon or go back in menus.", default_text: "R, Backspace" },
++    ControlMeta { key: "X", aliases: &[], label: "Jump / Melee", about: "Jump, climb, use melee or switch weapons while driving.", default_text: "Space, X" },
++    ControlMeta { key: "Y", aliases: &[], label: "Enter / Exit Vehicle", about: "Get into a nearby vehicle or leave your current vehicle.", default_text: "F" },
++    ControlMeta { key: "LB", aliases: &[], label: "Weapon Wheel / Loadout", about: "Open the weapon wheel or choose a loadout.", default_text: "Tab" },
++    ControlMeta { key: "RB", aliases: &[], label: "Cover / Fire from Vehicle", about: "Take cover on foot or fire while driving.", default_text: "Q, Mouse5" },
++    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Gear", about: "Crouch on foot. The aircraft landing gear key takes priority in flight.", default_text: "Ctrl" },
++    ControlMeta { key: "RS", aliases: &[], label: "Look Behind", about: "Look behind your character or vehicle.", default_text: "C, Mouse3" },
++    ControlMeta { key: "Focus", aliases: &[], label: "Focus / Special", about: "Activate focus with a single key.", default_text: "CapsLock, Mouse4" },
++    ControlMeta { key: "Menu", aliases: &[], label: "Pause / Menu", about: "Open the pause menu.", default_text: "Esc" },
++    ControlMeta { key: "View", aliases: &[], label: "Camera / Map", about: "Cycle the camera distance or open the map in aircraft.", default_text: "V" },
+     ControlMeta { key: "FirstPerson", aliases: &["first_person"], label: "First Person On / Off", about: "Looks through the character's eyes, or from behind again. An action with the same key happens too, so a free key is best.", default_text: "F7" },
+-    ControlMeta { key: "DpadUp", aliases: &[], label: "D-Pad Up (Phone)", about: "D-Pad Up / Cellphone.", default_text: "Up" },
+-    ControlMeta { key: "DpadDown", aliases: &[], label: "D-Pad Down", about: "D-Pad Down / Quick Navigation.", default_text: "Down" },
+-    ControlMeta { key: "DpadLeft", aliases: &[], label: "D-Pad Left", about: "D-Pad Left / Vehicle Menu.", default_text: "Left" },
+-    ControlMeta { key: "DpadRight", aliases: &[], label: "D-Pad Right / Interact", about: "D-Pad Right / Context Interact / Partner Menu.", default_text: "E, Right" },
++    ControlMeta { key: "DpadUp", aliases: &[], label: "Phone / Up", about: "Open the phone or move up in menus.", default_text: "Up" },
++    ControlMeta { key: "DpadDown", aliases: &[], label: "Quick Navigation / Down", about: "Use quick navigation or move down in menus.", default_text: "Down" },
++    ControlMeta { key: "DpadLeft", aliases: &[], label: "Vehicle Menu / Left", about: "Open the vehicle menu or move left in menus.", default_text: "Left" },
++    ControlMeta { key: "DpadRight", aliases: &[], label: "Interact / Right", about: "Interact, open the partner menu or move right in menus.", default_text: "E, Right" },
+     ControlMeta { key: "Horn", aliases: &[], label: "Horn", about: "Sound the horn while driving. Ctrl and Shift are reserved for leaning by default.", default_text: "N" },
+-    ControlMeta { key: "Handbrake", aliases: &[], label: "Driving Handbrake (A)", about: "Land-vehicle handbrake when KeyboardDriving=1 (boats keep Space=X to jump).", default_text: "Space" },
+-    ControlMeta { key: "AircraftYawLeft", aliases: &["aircraft_yaw_left", "YawLeft"], label: "Aircraft Yaw Left (X)", about: "Yaw left in aircraft when KeyboardDriving=1 (Space fires RB when Q is yaw).", default_text: "Q" },
+-    ControlMeta { key: "AircraftYawRight", aliases: &["aircraft_yaw_right", "YawRight"], label: "Aircraft Yaw Right (B)", about: "Yaw right in aircraft when KeyboardDriving=1 (default E; Delete disables).", default_text: "E" },
++    ControlMeta { key: "Handbrake", aliases: &[], label: "Handbrake", about: "Brake with the handbrake in land vehicles when keyboard driving is on.", default_text: "Space" },
++    ControlMeta { key: "AircraftYawLeft", aliases: &["aircraft_yaw_left", "YawLeft"], label: "Aircraft Yaw Left", about: "Turn left in an aircraft when keyboard driving is on.", default_text: "Q" },
++    ControlMeta { key: "AircraftYawRight", aliases: &["aircraft_yaw_right", "YawRight"], label: "Aircraft Yaw Right", about: "Turn right in an aircraft when keyboard driving is on.", default_text: "E" },
+     ControlMeta { key: "AircraftPitchForward", aliases: &[], label: "Aircraft Pitch Forward", about: "Lower the nose. Bind both pitch directions to use forward/back for throttle.", default_text: "Shift" },
+     ControlMeta { key: "AircraftPitchBack", aliases: &[], label: "Aircraft Pitch Back", about: "Raise the nose. Clear either pitch direction to restore forward/back for pitch.", default_text: "Ctrl" },
+-    ControlMeta { key: "AircraftGear", aliases: &["aircraft_gear", "LandingGear"], label: "Aircraft Landing Gear (LS)", about: "Toggle landing gear while piloting. This key takes priority over Quick Throw.", default_text: "G" },
+-    ControlMeta { key: "Headlights", aliases: &["headlights"], label: "Vehicle Headlights (Native)", about: "Native PC headlights toggle in cars without ducking (requires NativeActions=1).", default_text: "H" },
++    ControlMeta { key: "AircraftGear", aliases: &["aircraft_gear", "LandingGear"], label: "Aircraft Landing Gear", about: "Toggle landing gear while piloting. This key takes priority over Quick Throw.", default_text: "G" },
++    ControlMeta { key: "Headlights", aliases: &["headlights"], label: "Vehicle Headlights", about: "Switch headlights without ducking when native actions are on.", default_text: "H" },
+     ControlMeta { key: "QuickThrow", aliases: &["quick_throw"], label: "Quick Throw / Detonate", about: "Native PC quick-throw while aiming and detonate explosives (requires NativeActions=1).", default_text: "G" },
+     ControlMeta { key: "SwitchShoulder", aliases: &["switch_shoulder"], label: "Switch Shoulder (Aiming)", about: "Native PC camera shoulder swap while aiming on foot without jumping (requires NativeActions=1).", default_text: "X" },
+-    ControlMeta { key: "Dive", aliases: &["dive"], label: "Swim Dive (Native)", about: "Native PC underwater dive key while swimming (requires NativeActions=1).", default_text: "Ctrl" },
++    ControlMeta { key: "Dive", aliases: &["dive"], label: "Dive", about: "Dive underwater while swimming when native actions are on.", default_text: "Ctrl" },
+     ControlMeta { key: "VehicleAim", aliases: &["vehicle_aim"], label: "Vehicle Drive-By Aim", about: "Native PC car/boat drive-by aim without braking or opening Weapon Wheel (requires NativeActions=1).", default_text: "Mouse2" },
+     ControlMeta { key: "RightStickMouse", aliases: &["right_stick_mouse"], label: "Mouse -> Right Stick", about: "Hold under NativeAim=1 for a steady 360-degree Right Stick with mouse (hotwiring/lockpicking/fishing).", default_text: "Alt" },
+     ControlMeta { key: "LookUp", aliases: &[], label: "Right Stick Up (Minigame)", about: "Keyboard Right Stick up fallback. Hold the mouse right-stick modifier (default Alt) for full WASD in vehicles.", default_text: "I" },
+diff --git a/crates/hustler-input/src/prompts.rs b/crates/hustler-input/src/prompts.rs
+--- a/crates/hustler-input/src/prompts.rs
++++ b/crates/hustler-input/src/prompts.rs
+@@ -22,17 +22,11 @@
+
+ /// What the switch `asked` for, or the setting without one it knows.
+ fn choice(asked: Option<&str>, setting: impl FnOnce() -> PromptMode) -> Choice {
+-    match asked.map(|asked| asked.trim().to_ascii_lowercase()).as_deref() {
+-        Some("0" | "off" | "xbox" | "none") => Choice::Own,
+-        Some("playstation" | "ps" | "dualsense") => Choice::Always(Style::PlayStation),
+-        Some("keys" | "keycaps" | "keyboard" | "kb") => Choice::Always(Style::KeyCaps),
+-        Some("auto") => Choice::Auto,
+-        _ => match setting() {
+-            PromptMode::Auto => Choice::Auto,
+-            PromptMode::Keys => Choice::Always(Style::KeyCaps),
+-            PromptMode::PlayStation => Choice::Always(Style::PlayStation),
+-            PromptMode::Xbox => Choice::Own,
+-        },
++    match asked.and_then(PromptMode::from_launch).unwrap_or_else(setting) {
++        PromptMode::Auto => Choice::Auto,
++        PromptMode::Keys => Choice::Always(Style::KeyCaps),
++        PromptMode::PlayStation => Choice::Always(Style::PlayStation),
++        PromptMode::Xbox => Choice::Own,
+     }
+ }
+
+diff --git a/crates/hustler-pc/src/panels/controls.rs b/crates/hustler-pc/src/panels/controls.rs
+--- a/crates/hustler-pc/src/panels/controls.rs
++++ b/crates/hustler-pc/src/panels/controls.rs
+@@ -65,7 +65,7 @@
+         key: "SprintMode",
+         usual: 0,
+         label: "Sprint key",
+-        about: "What the sprint key does for you: tap A again and again, hold A, click the left stick, or hold it.",
++        about: "How the auto-sprint key works while moving. Choose repeated taps, a held button, a stick click or a held stick.",
+         now: || {
+             let at = SprintMode::ALL.iter().position(|&m| m == mnk::sprint_mode()).unwrap_or(0);
+             (SprintMode::ALL.map(|m| m.as_str().to_owned()).to_vec(), at)
+@@ -76,7 +76,7 @@
+         key: "KeyboardDriving",
+         usual: 1,
+         label: "Driving with the keyboard",
+-        about: "W and S for gas and brake, Shift and Ctrl to lean, Space for the handbrake. F5 changes it while you play.",
++        about: "Use driving keys for gas, braking and steering. F5 switches to on-foot controls while you play.",
+         now: || switch(mnk::keyboard_driving_setting()),
+         set: |to| done(mnk::set_keyboard_driving(to == 1)),
+     },
+@@ -132,10 +132,13 @@
+ pub(super) fn items() -> Vec<Item> {
+     let mut items = Vec::new();
+     if mnk::enabled() {
+-        items.extend(CONTROLS.iter().map(|c| {
+-            let (of, at) = (c.now)();
+-            let when = (c.key == "Prompts").then_some("From the next start on.");
+-            Item { key: c.key, label: c.label, about: c.about.into(), when, anew: false, is: Is::One { of, at } }
++        items.extend(now().into_iter().map(|c| {
++            let when = c.restart.then_some("From the next start on.");
++            let is = match c.fixed {
++                Some(by) => Is::Fixed { value: c.values[c.at].clone(), by },
++                None => Is::One { of: c.values, at: c.at },
++            };
++            Item { key: c.key, label: c.label, about: c.about.into(), when, anew: false, is }
+         }));
+         items.extend(mnk::CONTROLS.iter().map(|m| {
+             let about = format!("{} (Usually: {}.)", m.about, m.default_text);
+@@ -155,17 +158,34 @@
+     pub(crate) values: Vec<String>,
+     pub(crate) at: usize,
+     pub(crate) usual: usize,
++    pub(crate) fixed: Option<&'static str>,
+     /// A change counts from the next start on.
+     pub(crate) restart: bool,
+ }
+
+ /// All of [`CONTROLS`]. None, if there is no keyboard and mouse for this player.
+ pub(crate) fn now() -> Vec<Now> {
+-    let one = |c: &Control| {
+-        let (values, at) = (c.now)();
+-        Now { key: c.key, label: c.label, about: c.about, values, at, usual: c.usual, restart: c.key == "Prompts" }
+-    };
+-    CONTROLS.iter().filter(|_| mnk::enabled()).map(one).collect()
++    let prompts = std::env::var("LARP_PROMPTS").ok().as_deref().and_then(PromptMode::from_launch);
++    CONTROLS.iter().filter(|_| mnk::enabled()).map(|control| control.shown(prompts)).collect()
++}
++
++impl Control {
++    fn shown(&self, prompts: Option<PromptMode>) -> Now {
++        if self.key == "Prompts" && let Some(mode) = prompts {
++            let label = match mode {
++                PromptMode::Keys => "Keyboard & mouse",
++                PromptMode::PlayStation => "PlayStation",
++                PromptMode::Xbox => "Xbox",
++                PromptMode::Auto => "Automatic",
++            };
++            return Now {
++                key: self.key, label: "Button prompts", about: "Chosen at launch. View or change key bindings in F10 > Keys and mouse.",
++                values: vec![label.into()], at: 0, usual: 0, fixed: Some("LARP_PROMPTS"), restart: false,
++            };
++        }
++        let (values, at) = (self.now)();
++        Now { key: self.key, label: self.label, about: self.about, values, at, usual: self.usual, fixed: None, restart: self.key == "Prompts" }
++    }
+ }
+
+ /// Whether `key` is one of these.
+@@ -192,6 +212,20 @@
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++
++    #[test]
++    fn both_settings_pages_show_the_forced_icon_set_without_changing_the_bindings() {
++        let entry = CONTROLS.iter().find(|c| c.key == "Prompts").unwrap();
++        for (asked, label) in [("keys", "Keyboard & mouse"), ("playstation", "PlayStation"), ("xbox", "Xbox")] {
++            let row = entry.shown(PromptMode::from_launch(asked));
++            assert_eq!(row.values[row.at], label);
++            assert_eq!(row.fixed, Some("LARP_PROMPTS"));
++            assert!(!row.restart);
++        }
++        let default = entry.shown(None);
++        assert!(default.fixed.is_none() && default.restart);
++        assert_eq!(default.values.len(), PromptMode::ALL.len());
++    }
+
+     #[test]
+     fn the_nearest_of_the_steps_is_what_is_set() {
+diff --git a/crates/hustler-pc/src/pc_config/mod.rs b/crates/hustler-pc/src/pc_config/mod.rs
+--- a/crates/hustler-pc/src/pc_config/mod.rs
++++ b/crates/hustler-pc/src/pc_config/mod.rs
+@@ -15,6 +15,7 @@
+
+ use bbc_mods::native_screen;
+ use bbc_mods::switches::{self, HostRow, HostScreen, HostSection, HostTab};
++use hustler_input::mnk;
+ use larp_game::settings::When;
+
+ use crate::panels::controls;
+@@ -104,7 +105,7 @@
+         current: c.at,
+         default: c.usual,
+         on,
+-        locked: None,
++        locked: c.fixed.map(|by| format!("Fixed by {by} for this start")),
+         restart: c.restart,
+         anew: false,
+     };
+@@ -186,6 +187,32 @@
+     })
+ }
+
++const MOST_ROWS: usize = 13;
++
++fn binding_tabs(first_id: usize) -> impl Iterator<Item = HostTab> {
++    mnk::CONTROLS.chunks(MOST_ROWS).enumerate().map(move |(page, bindings)| {
++        let rows = bindings.iter().enumerate().map(|(index, binding)| {
++            let keys = mnk::format_binding(binding.key);
++            HostRow {
++                id: first_id + page * MOST_ROWS + index,
++                label: format!("{}: {keys}", binding.label),
++                help: binding.about.into(),
++                values: vec![keys],
++                current: 0,
++                on: None,
++                default: 0,
++                enabled: false,
++            }
++        }).collect();
++        HostTab {
++            title: format!("KB/M {}", page + 1),
++            sections: vec![HostSection { title: "Key bindings   /   Edit in F10 > Keys and mouse".into(), rows }],
++            kbm: &[],
++            hdr: &[],
++        }
++    })
++}
++
+ fn tabs() -> Vec<HostTab> {
+     let mut w = work();
+     w.rows = all();
+@@ -211,6 +238,9 @@
+             sections.push(HostSection { title: section.title.into(), rows });
+         }
+         out.push(HostTab { title: tab.title.into(), sections, kbm: &[], hdr: &[] });
++        if tab.controls && mnk::enabled() {
++            out.extend(binding_tabs(w.rows.len()));
++        }
+     }
+     out
+ }
+@@ -366,9 +396,6 @@
+
+     use super::*;
+
+-    /// Rows a tab may have, so none is a long list.
+-    const MOST_ROWS: usize = 13;
+-
+     fn table() -> Vec<&'static Row> {
+         TABS.iter().flat_map(|t| t.sections).flat_map(|s| s.rows).collect()
+     }
+@@ -399,6 +426,25 @@
+             let known = SETTINGS.iter().any(|s| s.key == r.key);
+             assert!(known || !(r.label.is_empty() || r.about.is_empty() || r.job.is_empty()), "{}: the settings do not know it, and the row does not say what it is", r.key);
+         }
++    }
++
++    #[test]
++    fn keyboard_pages_follow_the_live_bindings_in_the_order_shown_in_f10() {
++        let first = all().len();
++        let tabs: Vec<_> = binding_tabs(first).collect();
++        let mut bindings = mnk::CONTROLS.iter().enumerate();
++        for tab in tabs {
++            let rows = &tab.sections[0].rows;
++            assert!((1..=MOST_ROWS).contains(&rows.len()));
++            for row in rows {
++                let (index, action) = bindings.next().unwrap();
++                assert_eq!(row.id, first + index);
++                assert!(!row.enabled);
++                assert_eq!(row.label, format!("{}: {}", action.label, mnk::format_binding(action.key)));
++                assert_eq!(row.values[row.current], mnk::format_binding(action.key));
++            }
++        }
++        assert!(bindings.next().is_none());
+     }
+
+     #[test]
+diff --git a/crates/hustler-pc/src/pc_config/rows.rs b/crates/hustler-pc/src/pc_config/rows.rs
+--- a/crates/hustler-pc/src/pc_config/rows.rs
++++ b/crates/hustler-pc/src/pc_config/rows.rs
+@@ -75,6 +75,17 @@
+             ),
+         ],
+     ),
++    Tab {
++        title: "Controls",
++        sections: &[section(
++            "Mouse pointer",
++            &[
++                later("mouse_confine", "HR.INPUT", "Keep the pointer in the window", "The mouse does not leave the game for another screen."),
++                later("pad_hides_cursor", "HR.INPUT", "Controller hides the pointer", "The pointer goes away while you use a controller."),
++            ],
++        )],
++        controls: true,
++    },
+     // Short on purpose: what a player sees on their own screen, as other games ask for it.
+     tab(
+         "HDR",
+@@ -188,17 +199,6 @@
+             ),
+         ],
+     ),
+-    Tab {
+-        title: "Controls",
+-        sections: &[section(
+-            "Mouse pointer",
+-            &[
+-                later("mouse_confine", "HR.INPUT", "Keep the pointer in the window", "The mouse does not leave the game for another screen."),
+-                later("pad_hides_cursor", "HR.INPUT", "Controller hides the pointer", "The pointer goes away while you use a controller."),
+-            ],
+-        )],
+-        controls: true,
+-    },
+     tab(
+         "DualSense",
+         &[
+diff --git a/crates/hustler-pc/src/render/buffers.rs b/crates/hustler-pc/src/render/buffers.rs
+--- a/crates/hustler-pc/src/render/buffers.rs
++++ b/crates/hustler-pc/src/render/buffers.rs
+@@ -180,10 +180,11 @@
+     ///
+     /// # Safety
+     /// `from` is readable for `len` bytes.
+-    unsafe fn put(&self, address: u64, from: usize, len: u64) {
++    unsafe fn put(&self, address: u64, from: usize, len: u64) -> bool {
+         // SAFETY: the caller's.
+-        unsafe { self.sent(address, from as *const u8, len) };
++        let sent = unsafe { self.sent(address, from as *const u8, len) };
+         self.changed.other(address, len);
++        sent
+     }
+
+     /// # Safety
+@@ -205,12 +206,14 @@
+     unsafe fn put_again(&self, address: u64, from: usize, len: u64, only_read: bool) {
+         if !CHANGED.on() || !Changed::takes(len as usize) {
+             // SAFETY: the caller's.
+-            return unsafe { self.put(address, from, len) };
++            unsafe { self.put(address, from, len) };
++            return;
+         }
+         let Some(place) = only_read.then(|| self.space.places(address, len)).flatten() else {
+             self.changed.unfit.fetch_add(len, Relaxed);
+             // SAFETY: the caller's.
+-            return unsafe { self.put(address, from, len) };
++            unsafe { self.put(address, from, len) };
++            return;
+         };
+         // SAFETY: the caller's; and it is given parts of it, or of as many bytes of its own.
+         unsafe { self.changed.write(address, place, from as *const u8, len as usize, |at, from, len| self.sent(address + at as u64, from, len as u64)) };
+@@ -378,6 +381,19 @@
+             // SAFETY: the memory of a live buffer of the engine's.
+             unsafe { self.put(address, address as usize, len) };
+         }
++    }
++
++    /// A mod changed vertices in a live buffer. Keep its entry until the copy is done so streaming cannot reclaim it between the check and the copy.
++    pub(super) fn refresh_vertices(&self, address: u64, len: u64) -> bool {
++        let books = self.books();
++        let Some((&(start, _), &size)) = books.by_address.range(..=(address, usize::MAX)).next_back() else {
++            return false;
++        };
++        if len == 0 || len > size.saturating_sub(address - start) || !readable(address, len) {
++            return false;
++        }
++        // SAFETY: the range above is readable, with a live copy at the same offset on the card.
++        unsafe { self.put(address, address as usize, len) }
+     }
+
+     /// The engine gives a buffer's memory up.
+@@ -663,7 +679,14 @@
+         assert_eq!((space.is_shown((m + 0x8_0000) as u64), on_card(m + 0x8_0000)), (false, 70));
+         unsafe { buffers.filled(at(&dents)) };
+         assert_eq!((on_card(m + 0x8_0000), space.opened_by_address()), (71, 0));
++        put(m + 0x8_0000, [72u32, 73]);
++        assert!(buffers.refresh_vertices((m + 0x8_0004) as u64, 4));
++        assert_eq!((on_card(m + 0x8_0000), on_card(m + 0x8_0004)), (71, 73));
++        assert!(!buffers.refresh_vertices((m + 0x8_0000) as u64, 0));
++        assert!(!buffers.refresh_vertices((m + 0x8_003c) as u64, 8));
++        assert!(!buffers.refresh_vertices((m + 0x8_0000) as u64, u64::MAX));
+         buffers.released(at(&dents));
++        assert!(!buffers.refresh_vertices((m + 0x8_0004) as u64, 4));
+         // SAFETY: memory of the test's that nobody has any more.
+         unsafe { VirtualFree((m + 0x8_0000) as *mut _, 0x1_0000, MEM_DECOMMIT) }.expect("the page goes back");
+         // Shown because a view of it came first: the buffer has the card's memory all the same, and who has views of it is told.
+diff --git a/crates/hustler-pc/src/render/hooks.rs b/crates/hustler-pc/src/render/hooks.rs
+--- a/crates/hustler-pc/src/render/hooks.rs
++++ b/crates/hustler-pc/src/render/hooks.rs
+@@ -827,6 +827,14 @@
+     listening("streamed memory's end", |s| s.buffers.streamed_out(address as u64, bytes as u64));
+ }
+
++/// A native plugin can publish an edit of part of an existing vertex buffer. No copy is made for an unregistered or released range.
++#[unsafe(no_mangle)]
++pub extern "system" fn hustler_refresh_vertices_v1(address: u64, bytes: u64) -> bool {
++    let mut sent = false;
++    listening("a vertex update", |s| sent = s.buffers.refresh_vertices(address, bytes));
++    sent
++}
++
+ /// The engine fills the vertices of a mesh it changes (a car's dents, say) in three functions, and without a lock. The mesh keeps its copy of now at
+ /// +32, and that its vertex buffer at +32.
+ fn vertices(as_it_was: &AtomicUsize, mesh: usize, b: u64, c: u64, d: u64) -> u64 {

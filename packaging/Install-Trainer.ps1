@@ -27,8 +27,8 @@ try {
 } finally {
     $loader.Dispose()
 }
-if ($loaderHash -ne '46392D8109BB86EBF2135725B2AD0A5AEFC13C855D362841B74A8F68CBEB6DB0') {
-    throw 'This package targets the ViceHook 0.29.2 Windows x64 release. Verify the loader version before installing.'
+if ($loaderHash -ne '89F57942E101234732946901A0F1A494D11836335D24A78BF91E06B7D124819A') {
+    throw 'This package targets the ViceHook 0.36.0 Windows x64 release. Verify the loader version before installing.'
 }
 foreach ($path in 'PengBoy.asi', 'PengBoy\README.md', 'PengBoy\LICENSE', 'PengBoy\dev\README.md', 'PengBoy\assets\icons\avatar-penguin.png', 'PengBoy\assets\prompts\F2.png') {
     if (!(Test-Path -LiteralPath (Join-Path $inputFiles $path) -PathType Leaf)) {
@@ -43,7 +43,7 @@ if (Get-Process -Name 'vodka','larp','game_scarlett_master' -ErrorAction Silentl
 }
 $upgrade = Test-Path -LiteralPath $legacy -PathType Leaf
 $payload = @(Get-Item -LiteralPath $source, (Join-Path $trainer 'README.md'), (Join-Path $trainer 'LICENSE'))
-$payload += Get-ChildItem -LiteralPath (Join-Path $trainer 'dev') -File | Where-Object { $_.Extension -in '.md', '.png' }
+$payload += Get-ChildItem -LiteralPath (Join-Path $trainer 'dev') -File | Where-Object { $_.Extension -in '.md', '.png', '.patch' }
 $payload += Get-ChildItem -LiteralPath (Join-Path $trainer 'licenses') -File
 $payload += Get-ChildItem -LiteralPath (Join-Path $trainer 'assets') -Recurse -Filter '*.png' -File
 if ((Test-Path -LiteralPath $legacyProfile -PathType Leaf) -and !(Test-Path -LiteralPath (Join-Path $mods $profile))) {
