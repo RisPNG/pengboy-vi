@@ -16,7 +16,7 @@ The plugin still builds against the 0.29.2 SDK. The newer loader reduces the tim
 | --- | --- |
 | `mods\ViceHook.dll` | Required loader |
 | `mods\PengBoy.asi` | The trainer |
-| `mods\PengBoy\assets` | Plush icons and keyboard and mouse prompts |
+| `mods\PengBoy\assets` | Menu icons, HUD artwork, and keyboard and mouse prompts |
 | `mods\PengBoy\profile.ini` | Preferences, shortcuts, saved locations, and looks for both leads |
 | `mods\ViceHook.log` | Loader messages and the Peng Boy version |
 
@@ -30,12 +30,12 @@ Loading an earlier save can undo game progress. Active locks in the trainer prof
 | --- | --- |
 | Tap F2 | Open or close Peng Boy |
 | Hold F2 for 0.65 seconds | Open the menu at the top left or reset its position on the current page |
-| Drag the title bar | Save a new position when you release the mouse, even across the screen edge |
+| Drag the illustrated banner | Save a new position when you release the mouse, even across the screen edge |
 | Left click | Select, confirm, or use the arrows beside a value |
 | Right click | Go back or cancel |
 | Wheel or scrollbar | Browse the list |
 | Middle click | Manage an action's shortcut |
-| F3 | Use the vehicle action shown in the lower right |
+| F3 | Use the vehicle action shown above the minimap |
 | F4 | Release the wanted lock and clear the pursuit and heat for both loaded leads |
 | Print Screen | Use Windows screenshot controls with the menu open. Win+Shift+S also works as a Windows shortcut |
 | Backtick (`` ` ``) | Open ViceHook's console |
@@ -44,10 +44,14 @@ Loading an earlier save can undo game progress. Active locks in the trainer prof
 | Page Up or Page Down | Jump by a page |
 | Enter | Select or confirm |
 | Esc or Backspace | Back or cancel |
-| Ctrl+F | Search the current page. Type a query and press Enter to browse the results |
+| Ctrl+F or the magnifying glass | Search the current page. Type a query and press Enter or select **Show results** to browse the full list |
 | Tab | Manage the highlighted action's keyboard shortcut |
 
-Closing Peng Boy returns mouse look to the game. If you had already used **F6** to release the mouse, press it again in free roam to recapture it. Peng Boy leaves this preference alone. After closing the menu, look for `[PengBoy] Mouse look released` in `mods\ViceHook.log` to see the number of raw mouse messages the menu suppressed.
+The main menu shows the full Grand Theft Auto VI logo. Inside a section, the banner shows the VI mark and the section icon follows you through the menus. The cross on the banner closes Peng Boy. The cross beside a search clears the query.
+
+While the menu is open, Peng Boy keeps held keys and quick taps out of the game. You can type in search without moving your character. Closing the menu returns keyboard controls and mouse look to the game. If you used **F6** to release the mouse beforehand, press it again in free roam to recapture it.
+
+To check input after closing the menu, look for `[PengBoy] Keyboard released` and `[PengBoy] Mouse look released` in `mods\ViceHook.log`. These entries count the messages Peng Boy blocked without recording what you typed.
 
 The first time you open Peng Boy it sits at the top left. Your next session uses the last position you saved. Hold **F2** if the panel is partly or completely offscreen. This resets its position without changing your other settings.
 
@@ -61,11 +65,12 @@ The trainer ignores controller buttons and previous controller assignments. Save
 
 ### Quick actions
 
-With the menu closed, small keyboard prompts appear above the lower-right HUD when an action is available. They stay out of the way during character changes, fades, and autosaves.
+With the menu closed, available actions appear just above the minimap. The F3 icon follows the type of vehicle. F4 shows a star during a pursuit or the recognition icon for police heat. When both are available, the police action sits above the vehicle action. The prompts disappear during character changes, fades, and autosaves.
 
 - **F3 on foot** looks within 5 metres of a vehicle's centre. It checks stopped or slow vehicles on the ground (up to 1 m/s). Locked doors, a player-specific lock, or a blocked ignition qualify, including on scripted event vehicles. Recognised personal vehicles skip the unlock prompt. Face the car you want. F3 favours the eligible vehicle closest to your direction within 45 degrees either side. Distance breaks ties. If you face away from every candidate, the nearest eligible vehicle wins. If a car is on its side or roof, F3 sets it upright first. Press F3 again if it is locked.
-- **Unlock & clear security** releases the doors, immobiliser, and hotwire requirement, silences the alarm, clears vehicle theft and wanted flags, and removes known trackers. Peng Boy rechecks that same vehicle as you enter it within the next minute. Start the engine normally. Damage, fuel, and the current police search stay unchanged.
-- **F3 inside a vehicle** offers **Remove security** to the driver for a stolen vehicle or blocked ignition. An ordinary alarm, door lock, or installed tracker alone no longer brings it up. The trainer remembers vehicles identified by their personal map marker, even when the marker disappears while driving. While seated, the driver prompt also skips non-stolen scripted vehicles. You can still flip an overturned personal car or deliberately run **Vehicles > Remove vehicle security**. An unmarked personal car can be hard to identify.
+- **F3 while driving or riding** checks for theft, a blocked ignition, an armed or sounding alarm, and known trackers. If the only issue is a theft flag, a bicycle will show **Clear stolen status**. A tracker alone gives you **Remove tracker**. When several issues are present, the prompt lists them together. A door lock alone does not trigger a prompt while driving.
+- **One press clears vehicle security** for the selected vehicle. It unlocks the doors and ignition, clears the hotwire requirement, disables the alarm, clears the vehicle's theft and wanted flags, and removes known trackers. If you unlocked it on foot, Peng Boy checks again when you get in within the next minute. Start the engine normally. Fuel, damage, and the current police search stay unchanged.
+- **Personal vehicles** keep their protection even when their map marker disappears while driving. Peng Boy can miss an unmarked personal vehicle. The driver prompt also skips scripted vehicles unless the game flags them as stolen. You can still flip an overturned personal car or choose **Vehicles > Remove vehicle security** manually.
 - **F4** and **Player > Wanted level > Clear wanted & heat** release the wanted lock and clear the pursuit, search, and police recognition. Peng Boy checks both loaded leads and watches for delayed records for 2.5 seconds. It reports remaining activity or unreadable records. An absent partner has no accessible live heat records. A mission can start a new search.
 
 ### Wanted level and missions
@@ -131,10 +136,30 @@ The plugin checks the active character, the other lead, and matching actors dres
 - **Vehicle cannon** picks random vehicles from the full game catalogue, including aircraft, boats, trailers, and trains. Each model appears at most once per volley. You can select it before spawning anything. **Spawn last vehicle** still uses your last manual selection. With a gun drawn, the cannon prepares the next group. The first vehicle starts by your weapon. The others launch alongside or above it, all aimed at the point under the crosshair when you fired, or along your aim in open space. The game handles gravity and collisions, even right in front of you. Firing before loading finishes can delay a launch. Large groups can slow the game down.
 - Your shot uses the first hit under the crosshair. An AI partner uses their combat target. **Minimum range** skips nearby impacts except for Vehicle cannon. **Time between effects** sets the minimum interval between triggering shots for each lead. It adds no delay inside a shot. Vehicle cannon waits at least 1.2 seconds between groups. Opening the menu, changing modes, or switching characters cancels a group that is still loading.
 - **Time & weather** offers Story, Hold, and System. System follows your PC clock to the minute outside detected missions. Hold enforces the chosen time. Apply once changes the time and returns control to the story. Story weather releases the persistent weather choice.
-- **Money** shows the game's reported balance. Set a target with digits, or use Left and Right to choose a place and Up and Down to adjust the amount. Confirm the target, then confirm the transaction. The wallet supports increases, decreases, and exact locks per character. A lower wallet target removes cash. The stash and BuckMe support deposits and a minimum balance. Open the BuckMe account in the story first. Family Savings is read-only. A declined or unconfirmed transaction stops the lock.
+- **[Money](#money)** shows each account's balance and lets you set a target. Open a character's wallet or shared BuckMe checking to set, restore or hold an exact amount.
 - **Wardrobe & map** changes the current save. Finish shopping tutorials first. Unlocking everything before a required purchase can block that objective. Unlock for one character, wait for the checked count, then switch to the other character and repeat. The game decides which items it accepts. The map sweep updates discovery gradually and does not complete missions.
 - **Take off current outfit** releases the active character's clothing lock, keeps base layers and leaves ownership alone. Use **Appearance > Jason or Lucia > Clothing > Restore original** to return to the first outfit seen this session.
 - **Remove unworn clothing** is a separate ownership change that requires confirmation. It checks both the current outfit and the wardrobe's equipped flags before removing items. It stops if the outfit cannot be read. Salon styles, body records, armor, inventory outside the wardrobe, and the other character's items are excluded. The game can refuse or restore items. Make a separate game save first and wear the outfit you want to keep before cleanup. **Stop wardrobe changes** cancels pending work and leaves finished changes in place.
+
+## Money
+
+Open **Money > Wallet** while playing as Jason or Lucia. Each character has a separate target. **Money > BuckMe** applies to shared checking. Open the account through the story first.
+
+Choose **Target amount** and type a whole number from $0 to $999,999,999. You can also select a digit with Left or Right and adjust it with Up or Down. Confirm to store the target in the trainer profile. Choose and confirm an action to move money. A lower target withdraws the difference.
+
+| Action | When it applies |
+| --- | --- |
+| **Set balance** | Once, in the current game. The target stays available across saves. |
+| **Restore on load** | Once after each detected load, when the character or checking account becomes available. Spending and income then work normally with Hold off. Switching back to a character keeps their latest balance. |
+| **Hold exact balance** | Immediately, after spending or earning money, and on future loads. Turn this off to edit the target. |
+
+For example, to start each save with $100,000 in checking and spend it normally, enter `100000` under **BuckMe**, choose **Set balance** for this session and turn on **Restore on load**. Leave **Hold exact balance** off. An old BuckMe minimum never enables an exact hold automatically.
+
+**No money limit** raises the wallet and six BuckMe tier limits. Large targets turn it on automatically. The game's available checking slots still depend on story progress. If the full transaction cannot fit, Peng Boy leaves it unsubmitted. Keep raised limits on when reloading a save with extra money. Turning them off or resetting all effects can cause the game to trim that money on a later load.
+
+Peng Boy waits during loading and saving. If checking is unavailable, a hold or restore waits for the account. A declined payment can be retried. An **Unconfirmed** payment is never repeated automatically against the same unchanged balance. Check the amount in the game before trying again.
+
+Peng Boy leaves Stash and Family Savings alone. An old Stash minimum no longer triggers deposits.
 
 ## Weapons and inventory
 
@@ -228,7 +253,7 @@ The project pins CMake, Python, and PowerShell. The build uses C++20, the static
 - `mise exec -- build\tests\Release\story.exe all` runs the gameplay scenarios together. For a single case, replace `all` with a scenario name such as `vehicle_targeting` or `repeated_clothing`.
 - `mise run package` runs the build and tests, then writes the standalone Windows ZIP and its SHA-256 file to `dist`.
 
-The scenarios exercise appearance changes, save slot handling, keyboard and mouse ownership, controller input, vehicle selection, police searches, inventory transactions, and teleport landing checks. The transfer test creates temporary profiles and checks the backup and rollback conditions. The menu preview in the main README uses the simulator's drawing calls. Fonts and spacing may differ in the game.
+The scenarios exercise appearance changes, save slot handling, keyboard and mouse ownership, controller input, vehicle selection, police searches, inventory transactions, and teleport landing checks. The balance tests cover save loads, character switches, raised limits, and delayed or rejected payments. The bank test splits a transfer across checking slots and verifies cancellation if one part fails. The transfer test creates temporary profiles and checks the backup and rollback conditions. The menu preview in the main README uses the simulator's drawing calls. Fonts and spacing may differ in the game.
 
 These checks cannot establish frame rate, rendering quality, or mission compatibility in the game. For a live check, use a spare save. Open the menu, change a look, switch characters, and check it again after sleeping, completing a scene, and reloading. Restore the original profile when you finish.
 
@@ -240,7 +265,7 @@ These checks cannot establish frame rate, rendering quality, or mission compatib
 | `src/menu.cpp`, `src/input.cpp`, `src/overlay.cpp` | Menu pages, shortcuts, mouse input, and drawing |
 | `src/profile.cpp` | Loading preferences and replacing the profile after a successful write |
 | `src/appearance.cpp`, `src/face.cpp`, `src/skin.cpp` | Clothing, body controls, face transfer, and skin layers |
-| `src/inventory.cpp`, `src/transactions.cpp` | Inventory changes and transaction checks |
+| `src/inventory.cpp`, `src/transactions.hpp`, `src/transactions.cpp` | Inventory changes, currency limits, balance targets and transaction checks |
 | `src/vehicles.cpp`, `src/police.cpp`, `src/teleport.cpp` | Vehicle actions, pursuit state, and movement |
 | `src/catalog.inc`, `packaging/catalog.py` | Generated choices and the script that imports them |
 | `tests`, `SDK/sim` | Simulated game state, transfer fixtures, and the loader simulator |

@@ -30,7 +30,7 @@ try {
 if ($loaderHash -ne '89F57942E101234732946901A0F1A494D11836335D24A78BF91E06B7D124819A') {
     throw 'This package targets the ViceHook 0.36.0 Windows x64 release. Verify the loader version before installing.'
 }
-foreach ($path in 'PengBoy.asi', 'PengBoy\README.md', 'PengBoy\LICENSE', 'PengBoy\dev\README.md', 'PengBoy\assets\icons\avatar-penguin.png', 'PengBoy\assets\prompts\F2.png') {
+foreach ($path in 'PengBoy.asi', 'PengBoy\README.md', 'PengBoy\LICENSE', 'PengBoy\dev\README.md', 'PengBoy\assets\hud\title.png', 'PengBoy\assets\hud\coast.png', 'PengBoy\assets\prompts\F2.png') {
     if (!(Test-Path -LiteralPath (Join-Path $inputFiles $path) -PathType Leaf)) {
         throw 'Extract the complete trainer ZIP before running this script.'
     }

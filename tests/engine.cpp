@@ -18,6 +18,8 @@ VH_API uint64_t* nativeCall() {
     auto a = args[0];
     auto& vehicle = scene.vehicles[a < std::size(scene.vehicles) ? a : 0];
     switch (native) {
+    case 0x6F9A64F38E2B40A7ULL: result[0] = scene.loading; break;
+    case 0x582C0998B0981713ULL: result[0] = scene.storyTime; break;
     case 0x6471F11FF69D8A77ULL: result[0] = scene.player; break;
     case 0x9DB903CF05D701C5ULL: ++scene.requests; break;
     case 0x622A2E49ED7C4747ULL: result[0] = scene.modelReady; break;
@@ -28,6 +30,7 @@ VH_API uint64_t* nativeCall() {
     case 0x40BE3B9CE6EC01B3ULL: if (args[2] == 211) scene.drowning = args[3] != 0; break;
     case 0x8F49AC9944BF22DDULL: result[0] = scene.passenger ? 3 : scene.player; break;
     case 0x53852E42645E00E9ULL: result[0] = a == 0x1357; break;
+    case 0x6241EB3F464A92E9ULL: result[0] = a == 0x7261f9eaa39b720eULL; break;
     case 0x5F92584040AFFA8BULL:
         result[0] = vehicle.partsKnown && args[2] == 0xcf237743U ? vehicle.boost : args[2];
         break;
@@ -361,6 +364,7 @@ static void clearRecord(uintptr_t owner, uintptr_t subject, Key key, uintptr_t r
 }
 VH_API void* patternFind(const char* pattern, int* count) {
     *count = 1;
+    if (std::strstr(pattern, "8B 56 38 48 8B 0D")) return reinterpret_cast<void*>(scene.cashSite);
     if (std::strstr(pattern, "BA 59 16 82 94")) return reinterpret_cast<void*>(resolvePed);
     if (std::strstr(pattern, "B8 11 05 00 00")) return reinterpret_cast<void*>(heatTable);
     if (std::strstr(pattern, "41 8B 81 D0")) return reinterpret_cast<void*>(clearRecord);
@@ -438,6 +442,7 @@ VH_API BOOL spawnVehicle(uint64_t model, Vector3 position, float, Vehicle* out) 
     return TRUE;
 }
 VH_API int getVehicleParts(Vehicle ref, uint32_t* parts, int cap) {
+    ++scene.partReads;
     const auto& car = scene.vehicles[ref.a];
     if (!car.partsKnown) return -1;
     int n = 0;
@@ -553,12 +558,18 @@ VH_API BOOL pedBodySet(Ped ped, uint32_t id, float value) {
     return FALSE;
 }
 
-VH_API int64_t moneyGet(int i) { return scene.balances[i]; }
+VH_API int64_t moneyGet(int i) {
+    ++scene.moneyReads[i];
+    return scene.balances[i];
+}
 VH_API BOOL moneyAdd(int i, int64_t delta) {
     ++scene.payCalls;
     scene.lastTransaction = delta;
     if (!scene.paid || i == 3 || (i > 0 && delta < 0) || (i == 2 && delta > 16777216)) return FALSE;
-    if (scene.recordPayment) scene.balances[i] += delta;
+    if (scene.recordPayment) {
+        scene.balances[i] += delta;
+        if (i == 0 && scene.walletLimit && scene.balances[i] > *scene.walletLimit) scene.balances[i] = *scene.walletLimit;
+    }
     return TRUE;
 }
 VH_API int wardrobeItems(Ped, uint32_t* items, int cap) {
@@ -578,7 +589,9 @@ VH_API BOOL getMouseState(VhMouse* out) {
 }
 VH_API int createTexture(const char* path) {
     if (!scene.artwork || scene.textures >= 96) return -1;
-    const auto name = std::filesystem::path(path).stem().string();
+    const auto file = std::filesystem::path(path);
+    if (!std::filesystem::is_regular_file(std::filesystem::path(PENG_BOY_ASSETS) / file.parent_path().filename() / file.filename())) return -1;
+    const auto name = file.stem().string();
     strcpy_s(scene.paths[scene.textures], name.c_str());
     return scene.textures++;
 }
@@ -586,20 +599,43 @@ VH_API void releaseTexture(int) { ++scene.freed; }
 VH_API void drawImage(int id, float x, float y, float w, float h, float) {
     if (scene.pictures >= 120) return;
     scene.image[scene.pictures] = id;
+    scene.imageWidth[scene.pictures] = w;
+    scene.imageHeight[scene.pictures] = h;
     scene.imageX[scene.pictures] = x + w / 2;
     scene.imageY[scene.pictures++] = y + h / 2;
 }
+VH_API BOOL getImageInfo(int texture, int* width, int* height, int*, int*) {
+    if (texture < 0 || texture >= scene.textures) return FALSE;
+    if (width) *width = 128;
+    if (height) *height = std::string_view(scene.paths[texture]) == "vehicle" ? 103 : 128;
+    return TRUE;
+}
+VH_API void drawImagePart(int id, float, float, float, float, float x, float y, float w, float h, float opacity) {
+    drawImage(id, x, y, w, h, opacity);
+}
 VH_API void drawRect(float, float, float, float, uint32_t) {}
-VH_API void drawText(const char* text, float x, float y, float, uint32_t, int) {
+VH_API void drawPoly(const float*, int, uint32_t) {}
+VH_API void drawText(const char* text, float x, float y, float size, uint32_t, int) {
     if (scene.labels < 80) {
         scene.captionX[scene.labels] = x;
         scene.captionY[scene.labels] = y;
+        scene.captionHeight[scene.labels] = size;
         strcpy_s(scene.captions[scene.labels++], text);
     }
 }
 VH_API void drawGradient(float, float, float, float, uint32_t, uint32_t, int, float, float) {}
 VH_API void drawTextFont(const char* text, float x, float y, float size, uint32_t color, int align, int) {
     drawText(text, x, y, size, color, align);
+}
+static std::vector<VhTextStyle> styles;
+VH_API int textStyleCreate(const VhTextStyle* style) {
+    if (!style || style->size != sizeof(VhTextStyle)) return -1;
+    styles.push_back(*style);
+    return static_cast<int>(styles.size()) - 1;
+}
+VH_API void drawTextStyled(const char* text, float x, float y, float, float, int id) {
+    const auto& style = styles.at(id);
+    drawTextFont(text, x, y, style.textSize, style.rgba, style.align, style.font);
 }
 VH_API float getTextWidthFont(const char* text, float size, int) { return getTextWidth(text, size); }
 VH_API float getTextWidth(const char* text, float size) { return static_cast<float>(std::strlen(text)) * size * .27f; }

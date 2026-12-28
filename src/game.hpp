@@ -18,6 +18,7 @@ struct VehicleAction {
     Vehicle car{};
     Service service = Service::Context;
     Model model = 0;
+    unsigned issues = 0;
     bool operator==(const VehicleAction&) const = default;
 };
 
@@ -30,8 +31,13 @@ struct VehicleScan {
     VehicleAction best;
 };
 
-enum class SecurityState { Clear, Present, Unknown };
 enum class SecurityScope { Entry, Driver, Full };
+
+struct SecurityState {
+    enum Issue : unsigned { Doors = 1, Ignition = 2, Stolen = 4, Alarm = 8, Tracker = 16 };
+    unsigned issues = 0;
+    bool complete = true;
+};
 
 struct VehicleSystems {
     using Resolve = uintptr_t(__fastcall*)(const Vehicle*);
@@ -217,6 +223,25 @@ struct PlayerEffects {
     int rounds = -1;
 };
 
+struct MoneyLimits {
+    uintptr_t catalog = 0, table = 0;
+    uint64_t next = 0;
+    unsigned changed = 0;
+    bool wallet = false, checking = false;
+
+    void sync(bool enable, uint64_t now);
+};
+
+struct AccountState {
+    int64_t balance = -1, expected = -1;
+    int64_t unconfirmed = -1;
+    bool queued = false, requested = false;
+    uint64_t deadline = 0, retryAt = 0, waitUntil = 0;
+    std::string status;
+};
+
+enum class BankResult { Submitted, NotReady, Declined, Unsupported, Fault };
+
 struct Runtime {
     Profile profile;
     std::filesystem::path path;
@@ -247,12 +272,11 @@ struct Runtime {
     std::string notice;
     uint64_t noticeUntil = 0;
     int reveal = -1;
-    int64_t balances[Accounts] = {-1, -1, -1, -1};
-    bool awaiting[Accounts]{}, requestedMoney[Accounts]{};
-    int64_t expected[Accounts]{};
-    uint64_t deadline[Accounts]{};
-    uint64_t retryAccount[Accounts]{};
-    std::string bankState[Accounts];
+    MoneyLimits moneyLimits;
+    std::array<AccountState, Accounts> funds{};
+    std::array<bool, Leads> walletRestored{};
+    bool checkingRestored = false, loadingSave = false, bankFault = false;
+    uint32_t storyTime = 0;
     int livePoints = -1;
     int intendedGrade = -1;
     std::array<int, Leads> grade{};
@@ -315,6 +339,7 @@ struct Runtime {
 };
 
 int addInventoryItems(Ped who, const Key* items, int count);
+BankResult changeChecking(int64_t amount);
 uint64_t modelKey(Entity ped);
 int leadFor(Ped ped);
 }

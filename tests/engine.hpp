@@ -38,6 +38,8 @@ struct TestItem {
 struct Scene {
     uint32_t version = 1794606036;
     uintptr_t memory = 0;
+    uintptr_t cashSite = 0;
+    const int64_t* walletLimit = nullptr;
     size_t length = 0;
     uintptr_t denied = 0;
     bool writable = false;
@@ -53,6 +55,7 @@ struct Scene {
     char paths[96][64]{};
     int image[120]{};
     float imageX[120]{}, imageY[120]{};
+    float imageWidth[120]{}, imageHeight[120]{};
     float captionX[80]{};
     bool withheld[256]{};
     int blockedKey = 0, padClaims = 0, releases = 0;
@@ -64,7 +67,7 @@ struct Scene {
     uint64_t moved = 0;
     bool collision = true, ground = false, water = false, frozen = false, passenger = false, hasPin = false;
     uint64_t approaching = 0;
-    int poolChecks = 0, distant = 0, positionReads = 0;
+    int poolChecks = 0, distant = 0, positionReads = 0, partReads = 0;
     bool flowAvailable = true, flowTicking = true, flowBusy = false;
     int flowReads = 0, chaseHeld = -1, chaseReleased = -1, raises = 0, scoreLimit = 0;
     bool shielding[6]{}, immune[6]{}, partnerHere = false, partnerShooting = false;
@@ -104,6 +107,9 @@ struct Scene {
     Entity target{};
     int64_t lastTransaction = 0;
     int64_t balances[4]{300, 800, 1000, 250};
+    int moneyReads[4]{};
+    uint32_t storyTime = 0;
+    bool loading = false, checkingOpen = true;
     int scores[2]{};
     float points = 50.f;
     int level = 1;
@@ -117,6 +123,7 @@ struct Scene {
     float armor = 0.f, armorCap = 0.f;
     char captions[80][192]{};
     float captionY[80]{};
+    float captionHeight[80]{};
     int labels = 0;
     uint32_t blocked = 0;
 };

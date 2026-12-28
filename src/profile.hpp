@@ -19,6 +19,7 @@ inline constexpr Temper tempers[] = {
     {"Professional", 7, 4.f}, {"Hardened", 5, -26.f}, {"Violent", 4, -56.f}, {"Psycho", 2, -86.f}
 };
 enum Account { Pocket, Stash, Checking, Savings, Accounts };
+inline constexpr std::array moneyAccounts{Pocket, Checking};
 inline constexpr const char* accounts[] = {"Wallet", "Stash", "BuckMe", "Family Savings"};
 enum Lock { FaceLock, ToneLock, HairLock, BodyLock, ClothingLock, Locks };
 inline constexpr const char* locks[] = {"Face", "Tone", "Hair", "Body", "Clothing"};
@@ -48,8 +49,9 @@ struct Appearance {
 };
 
 struct Balance {
+    static constexpr int maximum = 999999999;
     int64_t target = -1;
-    bool hold = false;
+    bool hold = false, restore = false;
     bool operator==(const Balance&) const = default;
 };
 
@@ -88,6 +90,7 @@ struct Profile : Toggles {
     std::array<std::optional<Appearance>, Leads> savedLooks{}, dressedLooks{};
     std::array<Balance, Leads> cash{};
     std::array<Balance, Accounts - 1> shared{};
+    bool noMoneyLimit = false;
     int effect = Normal, delay = 250, distance = 6, bulletMultiplier = 1;
     Model vehicle = 0;
     int clock = Story, minute = 720;

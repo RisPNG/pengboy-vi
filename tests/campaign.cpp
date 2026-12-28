@@ -36,6 +36,15 @@ int victory::addInventoryItems(Ped who, const Key* items, int count) {
     return 0;
 }
 
+BankResult victory::changeChecking(int64_t amount) {
+    if (!scene.checkingOpen) return BankResult::NotReady;
+    if (!scene.paid || amount < -scene.balances[Checking]) return BankResult::Declined;
+    ++scene.payCalls;
+    scene.lastTransaction = amount;
+    if (scene.recordPayment) scene.balances[Checking] += amount;
+    return BankResult::Submitted;
+}
+
 static Actor leadActor(int who) {
     Actor a;
     a.model = models[who];
@@ -239,8 +248,9 @@ static void persistence(const fs::path& folder) {
     initial.looks[Lucia].shade = 20;
     initial.looks[Jason].shade = -15;
     initial.looks[Jason].hold[ToneLock] = true;
-    initial.cash[Jason] = {4500, true};
-    initial.shared[1] = {453357, true};
+    initial.cash[Jason] = {4500, true, true};
+    initial.shared[1] = {453357, true, true};
+    initial.noMoneyLimit = true;
     initial.bindings.emplace(0x241, "repair");
     initial.professional = {false, true};
     initial.health = initial.ammo = initial.focus = initial.stamina = initial.fuel = true;
@@ -263,6 +273,10 @@ static void persistence(const fs::path& folder) {
     const auto empty = Profile::read(file);
     REQUIRE(!empty.cash[Jason].hold && !empty.shared[0].hold && !empty.shared[1].hold);
     REQUIRE(empty.cash[Lucia].target == 0 && empty.cash[Lucia].hold);
+    std::ofstream(file) << "BuckMe=3000\nBuckMe.hold=1\nJason.cash=1000000000\nJason.cash.hold=1\nJason.cash.restore=1\n";
+    const auto legacy = Profile::read(file);
+    REQUIRE(legacy.shared[Checking - 1].target == 3000 && !legacy.shared[Checking - 1].hold);
+    REQUIRE(legacy.cash[Jason] == Balance{});
 
     std::ofstream(file) << "Lucia.features=abc123\nLucia.Face=144e6ee3 44e21c90 ff0f0401\nLucia.lock.Face=1\n";
     const auto invalidFace = Profile::read(file);
@@ -367,25 +381,30 @@ static void moneyAndWardrobe() {
     scene.balances[Pocket] = 900;
     advance(game, 20);
     REQUIRE(scene.balances[Pocket] == 900 && scene.payCalls == 2);
-    game.profile.shared[0].target = 500;
+    game.profile.shared[Stash - 1] = {4000, true};
     game.requestMoney(Stash);
     advance(game, 13);
-    REQUIRE(scene.balances[Stash] == 800 && scene.payCalls == 2);
-    game.profile.shared[1].target = 20000000;
+    REQUIRE(!scene.moneyReads[Stash] && scene.balances[Stash] == 800 && scene.payCalls == 2);
+    game.profile.shared[1].target = 3000;
     game.requestMoney(Checking);
     advance(game, 50);
-    REQUIRE(scene.balances[Checking] == 20000000 && scene.payCalls == 4);
+    REQUIRE(scene.balances[Checking] == 3000 && scene.payCalls == 3);
+    game.profile.shared[1].target = 2000;
+    game.requestMoney(Checking);
+    advance(game, 20);
+    REQUIRE(scene.balances[Checking] == 2000 && scene.lastTransaction == -1000 && scene.payCalls == 4);
     game.requestMoney(Savings);
     REQUIRE(scene.payCalls == 4);
     game.profile.cash[Lucia] = {800, true};
     scene.recordPayment = false;
     game.requestMoney(Pocket);
     advance(game, 100);
-    REQUIRE(!game.profile.cash[Lucia].hold && scene.payCalls == 5);
+    REQUIRE(game.profile.cash[Lucia].hold && scene.payCalls == 5);
     scene.paid = false;
-    game.profile.cash[Lucia].hold = true;
+    game.requestMoney(Pocket);
     advance(game, 24);
-    REQUIRE(!game.profile.cash[Lucia].hold && scene.payCalls == 6);
+    REQUIRE(game.profile.cash[Lucia].hold && scene.payCalls == 6);
+    game.profile.cash[Lucia].hold = false;
     game.startWardrobe(WardrobeAction::Salon);
     REQUIRE(game.closet.running && !game.closet.items.empty());
     const auto total = game.closet.items.size();
@@ -445,9 +464,9 @@ struct Keyboard {
         move(x, y);
     }
 
-    void clickLabel(std::string_view text, uint32_t button = 1) {
+    void clickLabel(std::string_view text, uint32_t button = 1, int skip = 0) {
         for (int i = 0; i < scene.labels; ++i) {
-            if (scene.captions[i] == text) return click(scene.captionX[i] + .005f, scene.captionY[i] + .01f, button);
+            if (scene.captions[i] == text && !skip--) return click(scene.captionX[i] + .005f, scene.captionY[i] + .01f, button);
         }
         throw std::runtime_error("Missing label " + std::string(text));
     }
@@ -465,6 +484,197 @@ struct Keyboard {
         });
     }
 };
+
+static void balances(const fs::path& folder) {
+    auto game = start();
+    game.path = folder / "balances.ini";
+    struct Currency {
+        int64_t capacity;
+        Key key;
+        uint32_t reserved = 0;
+    };
+    struct {
+        uint8_t image[0x240]{};
+        Currency rows[9]{
+            {5000, 0x5a709045}, {15000, 0x006854cf}, {85000, 0x81cc2559}, {400000, 0x9e5f7b71},
+            {1500000, 0x33aff5cf}, {100000, 0x3f3827b5}, {20000, 0xf8248dc6}, {5000, 0x937a1270}, {-1, 0xce548cf5}
+        };
+    } catalog;
+    scene.memory = scene.cashSite = reinterpret_cast<uintptr_t>(&catalog);
+    scene.length = sizeof catalog;
+    scene.writable = true;
+    auto put = [&](size_t offset, auto value) { std::memcpy(catalog.image + offset, &value, sizeof value); };
+    put(6, int32_t{6});
+    put(0x10, scene.memory + 0x20);
+    put(0x78, scene.memory + 0xa0);
+    put(0x80, uint16_t{3});
+    put(0x108, 0x7c407083u);
+    put(0x118, 0x7c407083u);
+    put(0x150, reinterpret_cast<uintptr_t>(catalog.rows));
+    put(0x158, uint16_t{9});
+    put(0x15a, uint16_t{9});
+    put(0x170, 0xffffffffu);
+    const auto& wallet = catalog.rows[6].capacity;
+    scene.walletLimit = &wallet;
+    scene.artwork = true;
+    Keyboard keys(game);
+    keys.press(VK_F2);
+    keys.clickLabel("Money");
+    keys.frame(1100);
+    keys.clickLabel("Wallet");
+    keys.clickLabel("Target amount");
+    for (char digit : std::string_view("12351235")) keys.press(digit);
+    keys.press(VK_RETURN);
+    REQUIRE(game.profile.cash[Jason].target == 12351235);
+    REQUIRE(!scene.payCalls && !scene.writes);
+    scene.writable = false;
+    keys.clickLabel("Set balance");
+    keys.clickLabel("Confirm");
+    advance(game, 14);
+    REQUIRE(!scene.payCalls && game.funds[Pocket].requested && game.funds[Pocket].status == "Waiting for limits");
+    scene.writable = true;
+    advance(game, 20);
+    REQUIRE(game.profile.noMoneyLimit && wallet == Balance::maximum && scene.writes == 7);
+    REQUIRE(scene.balances[Pocket] == 12351235 && scene.payCalls == 1);
+    for (int i = 0; i < 6; ++i) REQUIRE(catalog.rows[i].capacity == 250000000);
+    REQUIRE(catalog.rows[7].capacity == 5000 && catalog.rows[8].capacity == -1);
+    keys.frame();
+    keys.clickLabel("Restore on load");
+    keys.clickLabel("Confirm");
+    scene.balances[Pocket] -= 1000;
+    advance(game, 20);
+    REQUIRE(scene.balances[Pocket] == 12350235 && game.profile.cash[Jason].restore && !game.profile.cash[Jason].hold);
+    keys.press(VK_ESCAPE);
+    keys.clickLabel("BuckMe");
+    keys.clickLabel("Target amount");
+    for (int i = 0; i < 9; ++i) keys.press('9');
+    keys.press(VK_RETURN);
+    REQUIRE(game.profile.shared[Checking - 1].target == Balance::maximum && scene.payCalls == 1);
+    keys.clickLabel("Hold exact balance");
+    keys.clickLabel("Confirm");
+    advance(game, 20);
+    REQUIRE(scene.balances[Checking] == Balance::maximum && scene.payCalls == 2);
+    scene.balances[Checking] -= 74200000;
+    advance(game, 20);
+    REQUIRE(scene.lastTransaction == 74200000 && scene.balances[Checking] == Balance::maximum);
+    keys.frame();
+    keys.clickLabel("Hold exact balance");
+    keys.clickLabel("Confirm");
+    keys.clickLabel("Target amount");
+    keys.press('0');
+    keys.press(VK_RETURN);
+    keys.clickLabel("Set balance");
+    keys.clickLabel("Confirm");
+    advance(game, 20);
+    REQUIRE(!scene.balances[Checking] && scene.lastTransaction == -Balance::maximum);
+    keys.frame();
+    keys.clickLabel("Target amount");
+    for (char digit : std::string_view("100000")) keys.press(digit);
+    keys.press(VK_RETURN);
+    keys.clickLabel("Hold exact balance");
+    keys.clickLabel("Confirm");
+    advance(game, 20);
+    REQUIRE(scene.balances[Checking] == 100000 && scene.payCalls == 5);
+    keys.press(VK_F2);
+    keys.menu.unload();
+    game.profile.cash[Lucia] = {1342754, true};
+    REQUIRE(game.profile.write(game.path));
+    const auto saved = Profile::read(game.path);
+    REQUIRE(saved.noMoneyLimit && saved.shared == game.profile.shared && saved.cash == game.profile.cash);
+    scene.player = 2;
+    scene.balances[Pocket] = 400;
+    scene.balances[Checking] += 50;
+    advance(game, 30);
+    REQUIRE(scene.balances[Pocket] == 1342754 && scene.balances[Checking] == 100000);
+    scene.player = 1;
+    scene.balances[Pocket] = 12350235;
+    advance(game, 25);
+    scene.blackout = true;
+    advance(game, 10);
+    scene.blackout = false;
+    advance(game, 20);
+    REQUIRE(scene.balances[Pocket] == 12350235 && scene.writes == 7);
+    scene.loading = true;
+    scene.balances[Pocket] = 100;
+    scene.balances[Checking] = 240000;
+    catalog.rows[6].capacity = 20000;
+    advance(game, 20);
+    REQUIRE(wallet == Balance::maximum && scene.writes == 8);
+    REQUIRE(scene.balances[Pocket] == 100 && scene.balances[Checking] == 240000);
+    scene.loading = false;
+    scene.saving = true;
+    advance(game, 20);
+    REQUIRE(scene.balances[Pocket] == 100 && scene.balances[Checking] == 240000);
+    scene.saving = false;
+    scene.storyTime = 75000;
+    advance(game, 25);
+    REQUIRE(scene.balances[Pocket] == 12351235 && scene.balances[Checking] == 100000);
+    scene.balances[Pocket] = 12351000;
+    advance(game, 20);
+    REQUIRE(scene.balances[Pocket] == 12351000);
+    scene.storyTime = 1;
+    scene.checkingOpen = false;
+    scene.balances[Checking] = 0;
+    scene.balances[Pocket] = 24000;
+    advance(game, 30);
+    REQUIRE(scene.balances[Pocket] == 12351235 && scene.balances[Checking] == 0);
+    REQUIRE(game.profile.shared[Checking - 1].hold && game.funds[Checking].status == "Waiting for account");
+    scene.checkingOpen = true;
+    advance(game, 65);
+    REQUIRE(scene.balances[Checking] == 100000 && scene.balances[Stash] == 800 && scene.balances[Savings] == 250);
+    game.resetEffects();
+    REQUIRE(!game.profile.noMoneyLimit && !game.profile.cash[Jason].restore && !game.profile.cash[Lucia].hold);
+    REQUIRE(!game.profile.shared[Checking - 1].hold && wallet == 20000 && catalog.rows[0].capacity == 5000);
+    REQUIRE(scene.writes == 15 && catalog.rows[7].capacity == 5000 && catalog.rows[8].capacity == -1);
+    catalog.rows[3].capacity = 900000;
+    catalog.rows[4].capacity = 250000000;
+    game.moneyLimits.sync(true, game.now);
+    REQUIRE(game.moneyLimits.wallet && !game.moneyLimits.checking && catalog.rows[3].capacity == 900000);
+    game.moneyLimits.sync(false, game.now);
+    REQUIRE(wallet == 20000 && catalog.rows[3].capacity == 900000 && catalog.rows[4].capacity == 250000000);
+    const int submitted = scene.payCalls;
+    scene.balances[Checking] = 2000;
+    game.requestMoney(Checking);
+    advance(game, 60);
+    REQUIRE(scene.payCalls == submitted && !game.funds[Checking].requested && game.funds[Checking].status == "Limits unavailable");
+    catalog.rows[3].capacity = 400000;
+    advance(game, 20);
+    REQUIRE(scene.payCalls == submitted);
+    game.profile.shared[Checking - 1].restore = true;
+    scene.loading = true;
+    advance(game, 1);
+    scene.loading = false;
+    advance(game, 20);
+    REQUIRE(scene.balances[Checking] == 100000 && scene.payCalls == submitted + 1);
+    scene.balances[Checking] -= 300;
+    scene.player = 2;
+    advance(game, 25);
+    REQUIRE(scene.balances[Checking] == 99700 && scene.payCalls == submitted + 1);
+    game.profile.shared[Checking - 1].hold = true;
+    scene.recordPayment = false;
+    game.requestMoney(Checking);
+    advance(game, 2);
+    scene.player = 1;
+    advance(game, 100);
+    REQUIRE(scene.payCalls == submitted + 2 && game.funds[Checking].status == "Unconfirmed");
+    scene.balances[Checking] = 100000;
+    scene.recordPayment = true;
+    advance(game, 20);
+    scene.balances[Checking] -= 300;
+    advance(game, 20);
+    REQUIRE(scene.payCalls == submitted + 3 && scene.balances[Checking] == 100000);
+    game.resetEffects();
+    Runtime restarted;
+    restarted.profile = saved;
+    scene.balances[Pocket] = 20;
+    scene.balances[Checking] = 30;
+    advance(restarted, 25);
+    REQUIRE(scene.balances[Pocket] == 12351235 && scene.balances[Checking] == 100000);
+    REQUIRE(scene.balances[Stash] == 800 && scene.balances[Savings] == 250);
+    restarted.resetEffects();
+    scene.walletLimit = nullptr;
+    scene.memory = scene.cashSite = 0;
+}
 
 static void clothingSlots(const fs::path& folder) {
     auto game = start();
@@ -743,7 +953,7 @@ static void personalVehicles() {
     REQUIRE(!keys.seen("F3"));
     car.population = 4;
     keys.frame(300);
-    REQUIRE(keys.seen("REMOVE SECURITY"));
+    REQUIRE(keys.seen("REMOVE SECURITY") && keys.seen("IGNITION") && keys.seen("ALARM") && keys.seen("TRACKER"));
     car.personal = true;
     keys.press(VK_F3);
     REQUIRE(car.ignition && !car.unlocks && game.security.empty());
@@ -1670,9 +1880,9 @@ static void resetEffects(const fs::path& folder) {
     game.startWardrobe(WardrobeAction::All);
     game.reveal = 0;
     game.requestMoney(Pocket);
-    REQUIRE(game.closet.running && !game.jobs.empty() && game.requestedMoney[Pocket]);
+    REQUIRE(game.closet.running && !game.jobs.empty() && game.funds[Pocket].requested);
     game.resetEffects();
-    REQUIRE(!game.closet.running && game.jobs.empty() && game.reveal == -1 && !game.requestedMoney[Pocket]);
+    REQUIRE(!game.closet.running && game.jobs.empty() && game.reveal == -1 && !game.funds[Pocket].requested);
     REQUIRE(!game.appearance.requested[Jason][BodyLock]);
     advance(game, 30);
     REQUIRE(!scene.grants && !scene.spawned && !scene.payCalls && !scene.map);
@@ -1689,9 +1899,9 @@ static void submenuArrows() {
         for (int n = 0; n < scene.labels; ++n) if (scene.captions[n] == title) {
             for (int j = 0; j < scene.labels; ++j) {
                 if (scene.captions[j] != status || std::abs(scene.captionY[j] - scene.captionY[n]) > .01f) continue;
-                for (int k = 0; k < scene.pictures; ++k)
-                    if (std::string_view(scene.paths[scene.image[k]]) == "chevron-right" &&
-                        scene.imageX[k] > scene.captionX[j] && std::abs(scene.imageY[k] - scene.captionY[j]) < .02f) return true;
+                for (int k = 0; k < scene.labels; ++k)
+                    if (std::string_view(scene.captions[k]) == "›" &&
+                        scene.captionX[k] > scene.captionX[j] && std::abs(scene.captionY[k] - scene.captionY[j]) < .02f) return true;
             }
         }
         return false;
@@ -1700,17 +1910,22 @@ static void submenuArrows() {
     keys.clickLabel("Appearance");
     keys.clickLabel("Jason");
     REQUIRE(arrow("Body", "Locked"));
-    keys.clickArt("chevron-right", 3);
+    keys.clickLabel("›", 1, 3);
     REQUIRE(keys.seen("Muscle presets"));
     keys.press(VK_ESCAPE);
     keys.press(VK_ESCAPE);
     keys.press(VK_ESCAPE);
     keys.clickLabel("Money");
     keys.frame(1100);
-    REQUIRE(arrow("Wallet", "$300") && arrow("Stash", "$800") && arrow("BuckMe", "$1,000"));
-    REQUIRE(!arrow("Family Savings", "$250"));
-    keys.clickArt("chevron-right", 2);
-    REQUIRE(keys.seen("Deposit up to target"));
+    REQUIRE(arrow("Wallet", "$300") && arrow("BuckMe", "$1,000") && keys.seen("No money limit"));
+    REQUIRE(!keys.seen("Stash") && !keys.seen("Family Savings"));
+    REQUIRE(!scene.moneyReads[VH_MONEY_STASH] && !scene.moneyReads[VH_MONEY_SAVINGS]);
+    keys.clickLabel("Wallet");
+    REQUIRE(keys.seen("Hold exact balance") && keys.seen("Restore on load"));
+    keys.press(VK_ESCAPE);
+    keys.clickLabel("›", 1, 1);
+    REQUIRE(keys.seen("Set balance") && keys.seen("Hold exact balance") && keys.seen("Restore on load"));
+    REQUIRE(keys.seen("BuckMe") && !keys.seen("Stash") && !keys.seen("Family Savings"));
     keys.menu.unload();
 }
 
@@ -1850,7 +2065,7 @@ static void menuPosition(const fs::path& folder) {
     REQUIRE(!scene.mouseReads);
     scene.mouse.buttons = 1;
     keys.press(VK_F2);
-    REQUIRE(keys.seen("Peng Boy") && keys.seen("Story mode"));
+    REQUIRE(keys.seen("PENG BOY") && keys.seen("Story mode"));
     const auto original = game.profile.menu;
     keys.move(.19f, .11f);
     keys.move(.19f, .11f, 1);
@@ -1861,7 +2076,7 @@ static void menuPosition(const fs::path& folder) {
     REQUIRE(Profile::read(game.path).menu == saved);
     keys.clickLabel("Player");
     REQUIRE(keys.seen("Full health"));
-    keys.clickArt("close");
+    keys.clickLabel("×");
     REQUIRE(!game.blocked && !scene.owner);
     const int reads = scene.mouseReads;
     keys.move(.5f, .3f, 1);
@@ -1906,6 +2121,55 @@ static void menuPosition(const fs::path& folder) {
     REQUIRE(restored.blocked && restored.profile.menu == original && again.seen("Repair & clean"));
     again.press(VK_F2);
     REQUIRE(!restored.blocked && !scene.owner && Profile::read(game.path).menu == original);
+}
+
+static void menuArtwork() {
+    auto game = start();
+    scene.artwork = true;
+    Keyboard keys(game);
+    const auto image = [](std::string_view name) {
+        for (int i = 0; i < scene.pictures; ++i)
+            if (scene.paths[scene.image[i]] == name) return i;
+        return -1;
+    };
+    keys.press(VK_F2);
+    const int banner = image("coast"), title = image("title");
+    REQUIRE(banner >= 0 && title >= 0 && image("search") >= 0);
+    REQUIRE(scene.imageWidth[banner] > scene.imageWidth[title] && scene.imageY[banner] == scene.imageY[title]);
+    REQUIRE(scene.imageY[banner] + scene.imageHeight[banner] * .5f < scene.imageY[image("search")]);
+    std::vector<std::string> icons;
+    for (int i = 0; i < scene.labels; ++i) {
+        if (std::string_view(scene.captions[i]) != "›") continue;
+        int icon = -1;
+        for (int j = 0; j < scene.pictures; ++j) {
+            if (scene.imageY[j] >= scene.captionY[i] && scene.imageY[j] <= scene.captionY[i] + scene.captionHeight[i] &&
+                scene.imageX[j] < scene.captionX[i]) icon = j;
+        }
+        REQUIRE(icon >= 0);
+        icons.emplace_back(scene.paths[scene.image[icon]]);
+    }
+    REQUIRE(!icons.empty());
+    for (const auto& name : icons) {
+        keys.clickArt(name);
+        REQUIRE(image(name) >= 0 && image("vi") >= 0 && image("title") < 0);
+        keys.clickLabel("←");
+        REQUIRE(keys.seen("Story mode"));
+    }
+    keys.press(VK_END);
+    keys.press('F', VK_CONTROL);
+    REQUIRE(keys.seen("Settings"));
+    const int key = image("K");
+    REQUIRE(key >= 0);
+    const float y = scene.imageY[key];
+    keys.clickArt("M");
+    REQUIRE(keys.seen("Money") && !keys.seen("Settings"));
+    REQUIRE(image("K") >= 0 && scene.imageY[image("K")] == y);
+    keys.clickArt("Z");
+    REQUIRE(keys.seen("No matches") && image("K") >= 0 && scene.imageY[image("K")] == y);
+    keys.clickLabel("Clear search");
+    REQUIRE(keys.seen("Player") && keys.seen("Settings"));
+    keys.menu.unload();
+    REQUIRE(scene.freed == scene.textures);
 }
 
 static void mouseControls() {
@@ -1976,16 +2240,16 @@ static void mouseControls() {
     keys.clickLabel("Confirm");
     advance(game, 20);
     REQUIRE(scene.payCalls == 1 && scene.balances[Pocket] == 360);
-    keys.clickArt("arrow-left");
-    keys.clickArt("arrow-left");
-    keys.clickArt("search-x");
+    keys.clickLabel("←");
+    keys.clickLabel("←");
+    keys.clickLabel("×", 1, 1);
     REQUIRE(keys.seen("Appearance"));
     keys.clickLabel("Time & weather");
-    keys.clickArt("chevron-right");
+    keys.clickLabel("›");
     REQUIRE(game.profile.clock == Fixed);
-    keys.clickArt("chevron-left");
+    keys.clickLabel("‹");
     REQUIRE(game.profile.clock == Story);
-    keys.clickArt("arrow-left");
+    keys.clickLabel("←");
     keys.clickLabel("Vehicles");
     keys.clickLabel("Spawn a vehicle");
     REQUIRE(keys.seen("1 / "));
@@ -1995,31 +2259,85 @@ static void mouseControls() {
     scene.mouse.wheel -= WHEEL_DELTA / 2;
     keys.frame(16);
     REQUIRE(keys.seen("2 / "));
-    keys.move(.387f, .215f, 1);
-    keys.move(.387f, .632f, 1);
-    keys.move(.387f, .632f);
+    keys.move(.387f, .245f, 1);
+    keys.move(.387f, .652f, 1);
+    keys.move(.387f, .652f);
     const auto lastPage = std::to_string(catalog::vehicles.size());
     REQUIRE(keys.seen(lastPage) && !keys.seen("2 / " + lastPage));
-    keys.clickArt("arrow-left");
-    keys.clickArt("arrow-left");
+    keys.clickLabel("←");
+    keys.clickLabel("←");
     keys.clickArt("search");
     keys.clickArt("C");
     keys.clickLabel("Clear search");
     keys.press(VK_DOWN);
     keys.press(VK_RETURN);
     REQUIRE(keys.seen("Capture current look"));
-    keys.clickArt("arrow-left");
+    keys.clickLabel("←");
     scene.focused = false;
     keys.move(.08f, .21f, 1);
     scene.focused = true;
     keys.frame(16);
     REQUIRE(keys.seen("Story mode"));
     keys.move(.08f, .21f);
-    keys.clickArt("close");
+    keys.clickLabel("×");
     REQUIRE(!scene.owner && !game.blocked && !scene.spawned && !scene.padClaims);
     keys.press(VK_F2);
     keys.menu.unload();
     REQUIRE(!scene.owner && !game.blocked && scene.freed == scene.textures && scene.releases == scene.nextClaim);
+}
+
+static void keyboardMessages() {
+    auto game = start();
+    Keyboard keys(game);
+    WNDCLASSA kind{};
+    kind.lpfnWndProc = DefWindowProcA;
+    kind.hInstance = GetModuleHandleW(nullptr);
+    kind.lpszClassName = "sgaWindowClass";
+    REQUIRE(RegisterClassA(&kind));
+    const auto window = CreateWindowExA(0, kind.lpszClassName, "", WS_POPUP, 0, 0, 320, 180, nullptr, nullptr, kind.hInstance, nullptr);
+    const auto other = CreateWindowExA(0, "Static", "", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, kind.hInstance, nullptr);
+    REQUIRE(window && other);
+    const auto reaches = [](HWND target, UINT type, WPARAM key, LPARAM flags = 1) {
+        REQUIRE(PostMessageA(target, type, key, flags));
+        MSG message{};
+        REQUIRE(PeekMessageA(&message, target, type, type, PM_REMOVE));
+        return message.message == type && message.wParam == key;
+    };
+
+    REQUIRE(reaches(window, WM_KEYDOWN, 'W'));
+    keys.press(VK_F2);
+    REQUIRE(!reaches(window, WM_KEYDOWN, 'W'));
+    REQUIRE(!reaches(window, WM_KEYDOWN, 'W', (1 << 30) | 1));
+    REQUIRE(!reaches(window, WM_KEYDOWN, VK_SPACE));
+    REQUIRE(!reaches(window, WM_KEYDOWN, VK_RETURN));
+    REQUIRE(!reaches(window, WM_SYSKEYDOWN, VK_F10));
+    REQUIRE(reaches(window, WM_KEYUP, 'W'));
+    REQUIRE(reaches(other, WM_KEYDOWN, 'W'));
+    REQUIRE(reaches(window, WM_KEYDOWN, VK_SNAPSHOT));
+    REQUIRE(reaches(window, WM_KEYDOWN, VK_LWIN));
+    REQUIRE(reaches(window, WM_KEYDOWN, VK_GAMEPAD_A));
+    REQUIRE(reaches(window, WM_SYSKEYDOWN, VK_F4, (1 << 29) | 1));
+    REQUIRE(reaches(window, WM_SYSKEYDOWN, VK_TAB, (1 << 29) | 1));
+    keys.press('F', VK_CONTROL);
+    REQUIRE(!reaches(window, WM_KEYDOWN, 'P'));
+    keys.press('P');
+    REQUIRE(keys.seen("Player") && !keys.seen("Vehicles"));
+    keys.press(VK_ESCAPE);
+    keys.press(VK_F2);
+    REQUIRE(reaches(window, WM_KEYDOWN, 'W'));
+    keys.press(VK_F2);
+    REQUIRE(!reaches(window, WM_KEYDOWN, 'A'));
+    scene.owner = 77;
+    keys.frame(16);
+    REQUIRE(reaches(window, WM_KEYDOWN, 'A'));
+    scene.owner = 0;
+    keys.press(VK_F2);
+    REQUIRE(!reaches(window, WM_KEYDOWN, 'D'));
+    keys.menu.unload();
+    REQUIRE(reaches(window, WM_KEYDOWN, 'D'));
+    DestroyWindow(other);
+    DestroyWindow(window);
+    UnregisterClassA(kind.lpszClassName, kind.hInstance);
 }
 
 static void cameraMouse(const wchar_t* receiverClass) {
@@ -2027,9 +2345,9 @@ static void cameraMouse(const wchar_t* receiverClass) {
     Keyboard keys(game);
     scene.artwork = true;
 
-    std::promise<std::array<HWND, 2>> windows;
+    std::promise<std::array<HWND, 3>> windows;
     std::binary_semaphore drained(0);
-    std::atomic<int> motion = 0, other = 0, timers = 0;
+    std::atomic<int> motion = 0, presses = 0, other = 0, timers = 0;
     std::jthread receiver([&](std::stop_token stopped) {
         WNDCLASSW kind{};
         kind.lpfnWndProc = DefWindowProcW;
@@ -2037,34 +2355,42 @@ static void cameraMouse(const wchar_t* receiverClass) {
         kind.lpszClassName = receiverClass;
         RegisterClassW(&kind);
         const auto camera = CreateWindowExW(0, kind.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, kind.hInstance, nullptr);
+        kind.lpszClassName = L"sgaWindowClass";
+        RegisterClassW(&kind);
+        const auto window = CreateWindowExW(0, kind.lpszClassName, L"", WS_POPUP, 0, 0, 320, 180, nullptr, nullptr, kind.hInstance, nullptr);
         const auto overlay = CreateWindowExW(0, L"Static", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, kind.hInstance, nullptr);
         std::stop_callback quit(stopped, [thread = GetCurrentThreadId()] { PostThreadMessageW(thread, WM_QUIT, 0, 0); });
-        windows.set_value({camera, overlay});
+        windows.set_value({camera, window, overlay});
         MSG message{};
         while (GetMessageW(&message, nullptr, 0, 0) > 0) {
             if (message.message == WM_INPUT) {
                 if (message.hwnd == camera) ++motion;
                 if (message.hwnd == overlay) ++other;
-            } else if (message.message == WM_TIMER) ++timers;
+            } else if (message.message == WM_KEYDOWN && message.hwnd == window) ++presses;
+            else if (message.message == WM_TIMER) ++timers;
             else if (message.message == WM_APP) drained.release();
         }
         DestroyWindow(camera);
+        DestroyWindow(window);
         DestroyWindow(overlay);
+        UnregisterClassW(receiverClass, kind.hInstance);
         UnregisterClassW(kind.lpszClassName, kind.hInstance);
     });
 
-    const auto [camera, overlay] = windows.get_future().get();
-    REQUIRE(camera && overlay);
+    const auto [camera, window, overlay] = windows.get_future().get();
+    REQUIRE(camera && window && overlay);
     RAWINPUTDEVICE mouse{1, 2, 0, camera};
     REQUIRE(RegisterRawInputDevices(&mouse, 1, sizeof mouse));
     const auto move = [&](bool reachesGame) {
-        const int before = motion, foreign = other, clock = timers;
+        const int before = motion, keysBefore = presses, foreign = other, clock = timers;
+        REQUIRE(PostMessageW(window, WM_KEYDOWN, 'W', 1));
         REQUIRE(PostMessageW(camera, WM_INPUT, RIM_INPUTSINK, 0));
         REQUIRE(PostMessageW(overlay, WM_INPUT, RIM_INPUTSINK, 0));
         REQUIRE(PostMessageW(camera, WM_TIMER, 1, 0));
         REQUIRE(PostMessageW(camera, WM_APP, 0, 0));
         REQUIRE(drained.try_acquire_for(std::chrono::seconds(3)));
         REQUIRE(motion == before + (reachesGame ? 1 : 0));
+        REQUIRE(presses == keysBefore + (game.blocked ? 0 : 1));
         REQUIRE(other == foreign + 1 && timers == clock + 1);
     };
 
@@ -2085,7 +2411,7 @@ static void cameraMouse(const wchar_t* receiverClass) {
     keys.menu.key(VK_F2, true, false, false);
     keys.frame(16);
     move(false);
-    keys.clickArt("close");
+    keys.clickLabel("×");
     move(true);
 
     keys.press(VK_F2);
@@ -2325,7 +2651,7 @@ static void eventVehicles() {
     owned.personal = false;
     event.ignition = 0x1000;
     keys.frame(300);
-    REQUIRE(keys.seen("UNLOCK & CLEAR SECURITY") && game.vehicles.best.car.a == 7);
+    REQUIRE(keys.seen("UNLOCK IGNITION") && game.vehicles.best.car.a == 7);
     keys.press(VK_F3);
     REQUIRE(!event.ignition && !owned.unlocks && !event.starts);
     event.alarm = event.stolen = true;
@@ -2472,7 +2798,7 @@ static void vehicleActions() {
     keys.press(VK_F3);
     REQUIRE(flipped.grounded == 1 && flipped.rotation.z == 1.3f && flipped.lock == 2);
     keys.frame(260);
-    REQUIRE(keys.seen("UNLOCK & CLEAR SECURITY"));
+    REQUIRE(keys.seen("UNLOCK VEHICLE"));
     keys.press(VK_F3);
     REQUIRE(flipped.lock == 1 && scene.unlock == 1 && !scene.repair);
     keys.frame(260);
@@ -2484,14 +2810,14 @@ static void vehicleActions() {
     REQUIRE(locked.unlocks == 1 && !locked.personalLock && !locked.ignition && locked.lock == 1);
     locked.personalLock = true;
     keys.frame(260);
-    REQUIRE(keys.seen("UNLOCK & CLEAR SECURITY"));
+    REQUIRE(keys.seen("UNLOCK VEHICLE"));
     scene.car = 6;
     open.running = false;
     open.ignition = 0x1000;
     keys.press(VK_F3);
     REQUIRE(open.ignition && !open.starts && locked.personalLock);
     keys.frame(260);
-    REQUIRE(keys.seen("REMOVE SECURITY") && !keys.seen("UNLOCK & CLEAR SECURITY"));
+    REQUIRE(keys.seen("UNLOCK IGNITION") && !keys.seen("UNLOCK VEHICLE"));
     const int scans = scene.poolChecks;
     keys.press(VK_F3);
     REQUIRE(!open.running && !open.starts && !open.ignition && open.unlocks == 1);
@@ -2572,6 +2898,7 @@ static void vehicleTargeting() {
     scene.forward = {2, 0, .45f};
     keys.frame();
     REQUIRE(keys.seen("UNLOCK & CLEAR SECURITY") && game.vehicles.best.car.a == 7);
+    REQUIRE(keys.seen("DOORS") && keys.seen("TRACKER") && scene.partReads == 1);
     scene.forward = {0, -1, 0};
     keys.frame(260);
     REQUIRE(game.vehicles.best.car.a == 8);
@@ -2621,6 +2948,157 @@ static void vehicleTargeting() {
     behind.position = {7, -3, 1};
     game.vehicleService(Service::Unlock);
     REQUIRE(behind.lock == 1 && behind.tracker && ahead.lock == 2);
+
+    ahead.tracker = 0x3a402c7e;
+    game.scanVehicles(Service::Context, 3);
+    REQUIRE(game.vehicles.remaining && game.vehicles.best.car.a == 7);
+    ahead.lock = 1;
+    game.scanVehicles(Service::Context, 3);
+    REQUIRE(!game.vehicles.best.car.valid() && ahead.tracker);
+    ahead.lock = 2;
+    game.scanVehicles(Service::Context, 3);
+    const auto reads = scene.partReads;
+    ++ahead.generation;
+    game.scanVehicles(Service::Context, 3);
+    REQUIRE(!game.vehicles.best.car.valid() && scene.partReads == reads);
+}
+
+static void vehiclePrompts() {
+    auto game = start();
+    Keyboard keys(game);
+    auto& bike = scene.vehicles[7];
+    const auto bmx = std::ranges::find(catalog::vehicles, std::string_view("Bmx"), &Choice::name);
+    REQUIRE(bmx != catalog::vehicles.end());
+    bike.model = bmx->key;
+    bike.present = bike.stolen = true;
+    bike.running = false;
+    scene.car = 7;
+    keys.frame(300);
+    REQUIRE(keys.seen("CLEAR STOLEN STATUS") && !keys.seen("REMOVE SECURITY") && !keys.seen("IGNITION"));
+    REQUIRE(bike.stolen && !bike.unlocks && scene.partReads == 1);
+    for (int i = 0; i < 10; ++i) keys.frame(16);
+    REQUIRE(scene.partReads == 1);
+    keys.press(VK_F3);
+    REQUIRE(!bike.stolen && !bike.starts && !keys.seen("F3"));
+    advance(game, 50);
+
+    auto& car = scene.vehicles[8];
+    scene.car = 8;
+    car.present = car.alarm = true;
+    car.alarmFlags = 1;
+    car.alarmTime = 5000;
+    keys.frame(300);
+    REQUIRE(keys.seen("DISABLE ALARM") && !keys.seen("REMOVE SECURITY"));
+    car.alarm = false;
+    car.alarmFlags = 0;
+    keys.press(VK_F3);
+    REQUIRE(!car.unlocks && game.security.empty());
+    car.partsKnown = car.readable = false;
+    keys.frame(300);
+    REQUIRE(!keys.seen("F3"));
+    car.alarm = true;
+    keys.frame(300);
+    REQUIRE(keys.seen("DISABLE ALARM") && !keys.seen("TRACKER"));
+    car.alarm = false;
+    car.partsKnown = true;
+    car.tracker = 0x2147f71c;
+    keys.frame(300);
+    REQUIRE(keys.seen("REMOVE TRACKER") && !keys.seen("ALARM"));
+    car.readable = car.alarm = true;
+    car.alarmFlags = 1;
+    keys.frame(300);
+    REQUIRE(keys.seen("REMOVE SECURITY") && keys.seen("ALARM / TRACKER"));
+    scene.stars = 2;
+    game.profile.speedometer = true;
+    game.profile.speedCorner = 3;
+    game.profile.speedUnit = 0;
+    car.speed = 10.f;
+    car.stolen = true;
+    car.ignition = 0x3000;
+    keys.frame(300);
+    REQUIRE(keys.seen("REMOVE SECURITY") && keys.seen("STOLEN") && keys.seen("IGNITION") && keys.seen("ALARM") && keys.seen("TRACKER"));
+    REQUIRE(!keys.seen("CLEAR STOLEN STATUS") && !car.unlocks && car.alarmTime == 5000);
+    int law = -1, action = -1, details = -1, speed = -1;
+    for (int i = 0; i < scene.labels; ++i) {
+        const std::string_view text(scene.captions[i]);
+        if (text == "CLEAR WANTED & HEAT") law = i;
+        if (text == "REMOVE SECURITY") action = i;
+        if (text.find("TRACKER") != std::string_view::npos) details = i;
+        if (text == "36 km/h") speed = i;
+    }
+    REQUIRE(law >= 0 && action >= 0 && details >= 0 && speed >= 0);
+    REQUIRE(scene.captionY[law] + scene.captionHeight[law] < scene.captionY[action]);
+    REQUIRE(scene.captionY[action] + scene.captionHeight[action] < scene.captionY[details]);
+    REQUIRE(scene.captionY[details] + scene.captionHeight[details] < scene.captionY[speed]);
+    keys.press(VK_F3);
+    REQUIRE(!car.stolen && !car.alarm && !car.alarmTime && !car.alarmFlags && !car.ignition && !car.tracker && !car.starts);
+    keys.frame(300);
+    REQUIRE(!keys.seen("F3") && keys.seen("F4") && keys.seen("36 km/h"));
+}
+
+static void hudPrompts() {
+    auto game = start();
+    Keyboard keys(game);
+    scene.artwork = true;
+    const auto picture = [](std::string_view name) {
+        for (int n = 0; n < scene.pictures; ++n)
+            if (scene.paths[scene.image[n]] == name) return n;
+        return -1;
+    };
+    auto& car = scene.vehicles[8];
+    scene.car = 8;
+    car.present = car.stolen = true;
+    for (auto [model, expected] : {std::pair{"Bmx", "bike"}, {"Sanchez", "bike"}, {"Dinghy", "boat"},
+                                  {"Dodo", "plane"}, {"Maverick", "helicopter"}, {"Buffalo", "vehicle"}}) {
+        const auto record = std::ranges::find(catalog::allVehicles, std::string_view(model), &Choice::name);
+        REQUIRE(record != catalog::allVehicles.end());
+        car.model = record->key;
+        keys.frame(300);
+        REQUIRE(keys.seen("CLEAR STOLEN STATUS") && picture(expected) >= 0 && picture("F4") < 0);
+        const int key = picture("F3"), icon = picture(expected);
+        REQUIRE(key >= 0 && scene.imageX[key] < scene.imageX[icon] && scene.imageX[icon] < scene.captionX[0]);
+        REQUIRE(scene.imageX[key] > .01f && scene.captionX[0] < .1f);
+        REQUIRE(scene.imageY[key] > .70f && scene.imageY[key] + scene.imageHeight[key] * .5f < .80f);
+    }
+    car.alarmFlags = 1;
+    car.alarm = true;
+    car.tracker = 0x2147f71c;
+    car.ignition = 0x3000;
+    scene.stars = 3;
+    keys.frame(350);
+    REQUIRE(keys.seen("CLEAR WANTED & HEAT") && keys.seen("REMOVE SECURITY") && keys.seen("TRACKER"));
+    const int vehicle = picture("F3"), police = picture("F4"), star = picture("wanted");
+    REQUIRE(vehicle >= 0 && police >= 0 && star >= 0);
+    REQUIRE(scene.imageY[police] + scene.imageHeight[police] * .5f < scene.imageY[vehicle] - scene.imageHeight[vehicle] * .5f);
+    REQUIRE(std::abs(scene.imageX[vehicle] - scene.imageX[police]) < .002f);
+    REQUIRE(scene.imageWidth[star] < scene.imageHeight[star]);
+    for (int i = 0; i < scene.labels; ++i) {
+        REQUIRE(scene.captionX[i] > .01f && scene.captionX[i] + getTextWidth(scene.captions[i], scene.captionHeight[i]) < .36f);
+        REQUIRE(scene.captionY[i] > .61f && scene.captionY[i] + scene.captionHeight[i] < .80f);
+    }
+    const int loaded = scene.textures;
+    for (int i = 0; i < 12; ++i) keys.frame(16);
+    REQUIRE(scene.textures == loaded);
+    scene.car = 0;
+    car.position = {2, 0, 0};
+    car.lock = 2;
+    keys.frame(300);
+    REQUIRE(keys.seen("UNLOCK & CLEAR SECURITY") && keys.seen("DOORS / STOLEN / IGNITION / ALARM / TRACKER"));
+    REQUIRE(picture("F3") >= 0 && picture("F4") >= 0 && scene.textures == loaded);
+    scene.camera = false;
+    keys.frame(16);
+    REQUIRE(picture("F3") < 0 && picture("F4") < 0 && !scene.labels);
+    scene.camera = true;
+    scene.stars = 0;
+    scene.heat = 4;
+    keys.frame(400);
+    REQUIRE(picture("known") >= 0 && picture("wanted") < 0 && keys.seen("CLEAR POLICE HEAT"));
+    keys.press(VK_F2);
+    REQUIRE(!keys.seen("REMOVE SECURITY") && !keys.seen("CLEAR POLICE HEAT"));
+    keys.clickLabel("Money");
+    REQUIRE(picture("wallet") >= 0 && picture("buckme") >= 0 && picture("cash") >= 0);
+    keys.menu.unload();
+    REQUIRE(scene.freed == scene.textures);
 }
 
 static void vehicleSecurity() {
@@ -2659,7 +3137,7 @@ static void vehicleSecurity() {
 
     scene.car = 9;
     keys.frame(260);
-    REQUIRE(keys.seen("REMOVE SECURITY") && other.stolen && other.tracker);
+    REQUIRE(keys.seen("REMOVE SECURITY") && keys.seen("STOLEN") && keys.seen("TRACKER") && other.stolen && other.tracker);
     advance(game, 75);
     REQUIRE(other.stolen && other.tracker && !other.unlocks);
     scene.car = 0;
@@ -2700,7 +3178,8 @@ static void vehicleSecurity() {
     REQUIRE(!other.tracker && !other.stolen && !other.influence && other.running && !other.starts);
     REQUIRE(parked.unlocks == unlocked && !scene.repair && !scene.fuel);
     advance(game, 50);
-    for (int i = 0; i < 7; ++i) {
+    const char* prompts[] = {"CLEAR STOLEN STATUS", "DISABLE ALARM", "UNLOCK IGNITION", "REMOVE TRACKER", nullptr, nullptr, "DISABLE ALARM"};
+    for (size_t i = 0; i < std::size(prompts); ++i) {
         if (i == 0) other.stolen = true;
         if (i == 1) other.alarm = true;
         if (i == 2) other.ignition = 0x2000;
@@ -2709,11 +3188,11 @@ static void vehicleSecurity() {
         if (i == 5) other.lock = 7;
         if (i == 6) other.alarmFlags = 0x41;
         keys.frame(260);
-        const bool actionable = i == 0 || i == 2;
-        REQUIRE(keys.seen("REMOVE SECURITY") == actionable);
+        REQUIRE(prompts[i] ? keys.seen(prompts[i]) : !keys.seen("F3"));
+        REQUIRE(!keys.seen("REMOVE SECURITY"));
         const int before = other.unlocks;
         keys.press(VK_F3);
-        if (!actionable) {
+        if (!prompts[i]) {
             REQUIRE(other.unlocks == before && game.security.empty());
             game.vehicleService(Service::Security);
         }
@@ -3403,7 +3882,7 @@ int main(int argc, char** argv) {
                 {"clothing_slots", [&] { clothingSlots(folder); }}, {"wardrobe_removal", wardrobeRemoval}, {"take_off_outfit", takeOffOutfit},
                 {"personal_vehicles", personalVehicles}, {"partner_heat", partnerHeat},
                 {"wanted_locks", [&] { wantedLocks(folder); }}, {"shared_effects", [&] { sharedEffects(folder); }},
-                {"screenshot_keys", screenshotKeys},
+                {"screenshot_keys", screenshotKeys}, {"keyboard_messages", keyboardMessages},
                 {"inventory", [&] { inventoryActions(folder); }}, {"inventory_removal", inventoryRemoval},
                 {"travel_directions", travelDirections}, {"travel_landing", travelLanding}, {"saved_locations", [&] { savedTravel(folder); }},
                 {"repeated", [&] { repeatedScenes(folder, false); }}, {"repeated_clothing", [&] { repeatedScenes(folder, true); }},
@@ -3411,14 +3890,15 @@ int main(int argc, char** argv) {
                 {"player_size", playerSize}, {"reset_effects", [&] { resetEffects(folder); }}, {"submenu_arrows", submenuArrows},
                 {"camera_recovery", [&] { cameraRecovery(folder); }}, {"vignette", [&] { vignetteRemoval(folder); }},
                 {"profiles", [&] { persistence(folder); }}, {"appearance", [&] { appearance(folder); }},
-                {"player_world", metersAndWorld}, {"economy_wardrobe", moneyAndWardrobe}, {"menu", [&] { controls(folder); }},
-                {"menu_position", [&] { menuPosition(folder); }}, {"mouse", mouseControls},
+                {"player_world", metersAndWorld}, {"economy_wardrobe", moneyAndWardrobe}, {"balances", [&] { balances(folder); }},
+                {"menu", [&] { controls(folder); }},
+                {"menu_position", [&] { menuPosition(folder); }}, {"menu_artwork", menuArtwork}, {"mouse", mouseControls},
                 {"camera_mouse", [] {
                     for (auto name : {L"VodkaRawMouseInput", L"HustlerRawMouseInput"}) cameraMouse(name);
                 }},
                 {"vehicle_actions", vehicleActions}, {"vehicle_targeting", vehicleTargeting},
                 {"event_vehicles", eventVehicles}, {"auto_nitrous", [&] { autoNitrous(folder); }},
-                {"vehicle_security", vehicleSecurity}, {"police_actions", policeActions},
+                {"vehicle_prompts", vehiclePrompts}, {"hud_prompts", hudPrompts}, {"vehicle_security", vehicleSecurity}, {"police_actions", policeActions},
                 {"streaming", lateModel}, {"hair", learnHair}, {"fun_bullets", shotEffects}, {"bullet_multiplier", [&] { bulletMultiplier(folder); }},
                 {"face", features}, {"contours", contours}, {"complexion", complexion}
             }) if (scenario == "all" || scenario == name) {

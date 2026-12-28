@@ -48,10 +48,8 @@ void Runtime::cancelActions() {
     jobs.clear();
     closet.running = false;
     gradeAt = 0;
-    for (int i = 0; i < Accounts; ++i) {
-        requestedMoney[i] = awaiting[i] = false;
-        if (!deadline[i]) bankState[i].clear();
-    }
+    funds[Pocket] = {};
+    for (auto& account : funds) account.queued = account.requested = false;
     releaseAssists(true);
     previousPlace.reset();
 }
@@ -65,8 +63,11 @@ void Runtime::resetEffects() {
     profile.effect = Normal;
     profile.clock = Story;
     if (profile.weather) chooseWeather(0);
-    for (auto& wallet : profile.cash) wallet.hold = false;
-    for (auto& account : profile.shared) account.hold = false;
+    for (auto& wallet : profile.cash) wallet.hold = wallet.restore = false;
+    for (auto& account : profile.shared) account.hold = account.restore = false;
+    profile.noMoneyLimit = false;
+    moneyLimits.sync(false, now);
+    funds = {};
     cancelActions();
     closet.result.clear();
     reveal = -1;
@@ -101,9 +102,22 @@ void Runtime::tick(uint64_t milliseconds) {
         systems.locate();
         heat.locate();
     }
+    const bool loading = DLC::GET_IS_LOADING_SCREEN_ACTIVE() != FALSE;
+    const auto clock = static_cast<uint32_t>(MISC::GET_GAME_TIMER());
+    const bool newSave = (loading && !loadingSave) || clock < storyTime;
+    storyTime = clock;
+    if (loadingSave && !loading) readyAt = now + 850;
+    loadingSave = loading;
+    if (newSave) {
+        funds = {};
+        walletRestored = {};
+        checkingRestored = false;
+        moneyLimits.next = 0;
+    }
+    moneyLimits.sync(profile.noMoneyLimit, now);
     const auto ped = PLAYER::PLAYER_PED_ID();
     const auto who = leadFor(ped);
-    if (player != ped || who != lead) {
+    if (newSave || player != ped || who != lead) {
         cancelActions();
         readyAt = now + 850;
         partner = {};
@@ -111,19 +125,13 @@ void Runtime::tick(uint64_t milliseconds) {
         lead = who;
         appearance.nextScan = 0;
         nextMoney = 0;
-        for (int i = 0; i < Accounts; ++i) {
-            deadline[i] = 0;
-            balances[i] = -1;
-            retryAccount[i] = 0;
-            bankState[i].clear();
-        }
         if (lead >= 0) {
             const auto message = std::format("[PengBoy] {} active", names[lead]);
             logLine(message.c_str());
         }
     }
     saving = autosaveRunning() > 0;
-    ready = who >= 0 && now >= readyAt && !ENTITY::IS_ENTITY_DEAD(ped) && !CAM::IS_SCREEN_FADED_OUT();
+    ready = who >= 0 && !loadingSave && now >= readyAt && !ENTITY::IS_ENTITY_DEAD(ped) && !CAM::IS_SCREEN_FADED_OUT();
     if (!saving && !CAM::IS_SCREEN_FADED_OUT()) scanActors();
     if (!appearance.donors.empty()) updateDonors();
     roaming = ready && !saving && !travel && CAM::IS_GAMEPLAY_CAM_RENDERING() &&

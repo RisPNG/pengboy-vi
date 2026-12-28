@@ -14,6 +14,7 @@ void keyboard(DWORD vk, WORD, BYTE, BOOL, BOOL alt, BOOL previous, BOOL up) {
 void unload() {
     if (active) active->unload();
     active = nullptr;
+    game.moneyLimits.sync(false, 0);
     game.releaseAssists(true);
     game.updateDonors(true);
     for (int who = 0; who < Leads; ++who) {

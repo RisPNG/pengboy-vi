@@ -43,18 +43,20 @@ Start the game as usual, load story mode, and tap <kbd>F2</kbd>. If the menu is 
 
 | Key | What it does |
 | --- | --- |
-| <kbd>F2</kbd> | Open or close the menu. Drag the title bar to move it. |
-| <kbd>F3</kbd> | Use the vehicle prompt. Face a nearby car to unlock it or flip it upright. |
+| <kbd>F2</kbd> | Open or close the menu. Drag the illustrated banner to move it. |
+| <kbd>F3</kbd> | Face a nearby vehicle to unlock it or flip it upright. While driving, clear the issues listed in the prompt. |
 | <kbd>F4</kbd> | Release the wanted lock and clear the pursuit and heat for both loaded characters. |
 | <kbd>Ctrl</kbd> + <kbd>F</kbd> | Search the current page. Try `Messy Ponytail` in **Choose hairstyle**. |
 | <kbd>Tab</kbd> or middle click | Assign or remove a key for the selected action. Review bindings in **Shortcuts**. |
 | Arrow keys, <kbd>Enter</kbd>, and <kbd>Esc</kbd> | Move, adjust, select, and go back. The mouse works throughout the menu. |
 
-The game keeps running while the menu is open. The keyboard and mouse control Peng Boy, and your controller stays with the game. Close the menu to use F3, F4, and your own shortcuts.
+The game keeps running while the menu is open. The keyboard and mouse control Peng Boy, and your controller stays with the game. Close the menu to use F3, F4, and your own shortcuts. Look just above the minimap for the available vehicle and police actions.
 
 ## What carries over?
 
 **Peng Boy** stores your locks, looks, shortcuts, and saved locations in `mods\PengBoy\profile.ini`. The same profile applies across saves and restarts. **Settings > Reset all effects** releases the locks and keeps your saved looks and shortcuts.
+
+In **Money**, set a [target amount](dev/README.md#money) for each character's **Wallet** or for shared **BuckMe** checking. **Set balance** applies it once. **Restore on load** applies it when you load a save and lets you spend normally. **Hold exact balance** returns the balance to your target after purchases and earnings. A lower target takes money out.
 
 **The game** can save changes to money, inventory, wardrobe ownership, and map discovery. Resetting the trainer cannot undo those changes. Keep your earlier save, especially before removing items or unlocking the wardrobe.
 
@@ -64,6 +66,8 @@ See the [full guide](dev/README.md) for [appearance locks](dev/README.md#appeara
 
 ## Credits and license
 
-Thanks to [ViceHook](https://github.com/0x000NULL/vicehook), [worldsmith by worldsmithh](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI), KLVS and Z-ROX, and the other [contributors and projects](licenses/SOURCES.md). The menu uses [With Icons' Plush set](https://withicons.com/icons.html?style=plush) and [Xelu's key prompts](https://thoseawesomeguys.com/prompts/).
+Thanks to [ViceHook](https://github.com/0x000NULL/vicehook), [worldsmith by worldsmithh](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI), KLVS and Z-ROX, and the other [contributors and projects](licenses/SOURCES.md).
+
+Peng Boy is an unofficial trainer. The Grand Theft Auto VI logos, Coquette illustration, HUD artwork, and map icons belong to Rockstar Games. The keyboard and mouse prompts come from [Xelu's set](https://thoseawesomeguys.com/prompts/).
 
 The complete trainer is licensed under [GPLv3](LICENSE). RisPNG's original contributions are also available under [0BSD](licenses/0BSD.txt). The [third-party notices](licenses/SOURCES.md) explain which material keeps its own license.

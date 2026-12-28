@@ -9,14 +9,64 @@
 
 namespace victory {
 namespace {
-std::atomic<HWND> cameraWindow{};
+struct InputReceiver {
+    const char* name;
+    std::atomic<HWND> window{};
+    std::atomic<uint32_t> skipped{};
+    HHOOK filter = nullptr;
+
+    void route(HWND target, HOOKPROC callback) {
+        if (target == window.load()) return;
+        window = nullptr;
+        if (filter) {
+            UnhookWindowsHookEx(filter);
+            filter = nullptr;
+            logLine(std::format("[PengBoy] {} released. Skipped {} messages.", name, skipped.exchange(0)).c_str());
+        }
+        if (!target) return;
+        DWORD process = 0;
+        const auto thread = GetWindowThreadProcessId(target, &process);
+        if (!thread || process != GetCurrentProcessId()) return;
+        filter = SetWindowsHookExW(WH_GETMESSAGE, callback, nullptr, thread);
+        if (!filter) {
+            logLine(std::format("[PengBoy] Could not pause {} (Windows error {}).", name, GetLastError()).c_str());
+            return;
+        }
+        window = target;
+        logLine(std::format("[PengBoy] {} paused for the game.", name).c_str());
+    }
+};
+
+InputReceiver keyboardInput{"Keyboard"}, cameraInput{"Mouse look"};
 std::atomic<bool> mouseOnly{};
-std::atomic<uint32_t> skippedMotion{};
+
+bool menuCaptures(WPARAM key) {
+    return key != VK_SNAPSHOT && key != VK_LWIN && key != VK_RWIN &&
+        (key < VK_GAMEPAD_A || key > VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT);
+}
+
+LRESULT CALLBACK keyboardMessage(int code, WPARAM action, LPARAM data) {
+    if (code == HC_ACTION && action == PM_REMOVE) {
+        auto& message = *reinterpret_cast<MSG*>(data);
+        if ((message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN) &&
+            message.hwnd && message.hwnd == keyboardInput.window.load() && menuCaptures(message.wParam)) {
+            const auto key = message.wParam;
+            const bool system = (message.lParam & (1 << 29)) &&
+                (key == VK_F4 || key == VK_TAB || key == VK_ESCAPE || key == VK_SPACE || key == VK_RETURN);
+            if (!system) {
+                message.message = WM_NULL;
+                message.wParam = message.lParam = 0;
+                ++keyboardInput.skipped;
+            }
+        }
+    }
+    return CallNextHookEx(nullptr, code, action, data);
+}
 
 LRESULT CALLBACK cameraMessage(int code, WPARAM action, LPARAM data) {
     if (code == HC_ACTION && action == PM_REMOVE) {
         auto& message = *reinterpret_cast<MSG*>(data);
-        if (message.message == WM_INPUT && message.hwnd && message.hwnd == cameraWindow.load()) {
+        if (message.message == WM_INPUT && message.hwnd && message.hwnd == cameraInput.window.load()) {
             RAWINPUTHEADER header{};
             UINT size = sizeof header;
             if (mouseOnly.load() || (GetRawInputData(reinterpret_cast<HRAWINPUT>(message.lParam), RID_HEADER,
@@ -24,7 +74,7 @@ LRESULT CALLBACK cameraMessage(int code, WPARAM action, LPARAM data) {
                 DefWindowProcW(message.hwnd, WM_INPUT, message.wParam, message.lParam);
                 message.message = WM_NULL;
                 message.wParam = message.lParam = 0;
-                ++skippedMotion;
+                ++cameraInput.skipped;
             }
         }
     }
@@ -97,56 +147,50 @@ void Menu::filter() {
     }
 }
 
-void Menu::routeCameraMouse(bool menuOpen) {
-    HWND target = nullptr;
-    DWORD thread = 0;
-    bool dedicated = false;
-    if (menuOpen) {
-        if (game.now < nextCameraCheck) return;
-        nextCameraCheck = game.now + 250;
-        UINT count = 0;
-        if (GetRegisteredRawInputDevices(nullptr, &count, sizeof(RAWINPUTDEVICE)) == UINT(-1)) return;
-        std::vector<RAWINPUTDEVICE> devices(count);
-        if (count) {
-            count = GetRegisteredRawInputDevices(devices.data(), &count, sizeof(RAWINPUTDEVICE));
-            if (count == UINT(-1)) return;
-            devices.resize(count);
-        }
-        for (const auto& device : devices) {
-            if (device.usUsagePage != 1 || device.usUsage != 2 || !device.hwndTarget) continue;
-            DWORD process = 0;
-            thread = GetWindowThreadProcessId(device.hwndTarget, &process);
-            if (!thread || process != GetCurrentProcessId()) continue;
-            wchar_t name[64]{};
-            if (!GetClassNameW(device.hwndTarget, name, static_cast<int>(std::size(name)))) continue;
-            const std::wstring_view kind(name);
-            dedicated = kind == L"VodkaRawMouseInput" || kind == L"HustlerRawMouseInput";
-            if (dedicated || kind == L"sgaWindowClass") target = device.hwndTarget;
-            break;
-        }
-    } else nextCameraCheck = 0;
-
-    if (target == cameraWindow.load()) return;
-    cameraWindow = nullptr;
-    if (cameraFilter) {
-        UnhookWindowsHookEx(cameraFilter);
-        cameraFilter = nullptr;
-        logLine(std::format("[PengBoy] Mouse look released. Skipped {} raw mouse messages.", skippedMotion.exchange(0)).c_str());
-    }
-    if (!target) return;
-    mouseOnly = dedicated;
-    cameraFilter = SetWindowsHookExW(WH_GETMESSAGE, cameraMessage, nullptr, thread);
-    if (!cameraFilter) {
-        logLine(std::format("[PengBoy] Could not pause mouse look (Windows error {}).", GetLastError()).c_str());
-        nextCameraCheck = game.now + 3000;
+void Menu::routeInput(bool menuOpen) {
+    if (!menuOpen) {
+        keyboardInput.route(nullptr, keyboardMessage);
+        cameraInput.route(nullptr, cameraMessage);
+        nextInputCheck = 0;
         return;
     }
-    cameraWindow = target;
-    logLine(dedicated ? "[PengBoy] Mouse look paused on the dedicated mouse thread." : "[PengBoy] Mouse look paused on the game window.");
+    if (game.now < nextInputCheck) return;
+    nextInputCheck = game.now + 250;
+    HWND window = nullptr;
+    while ((window = FindWindowExW(nullptr, window, L"sgaWindowClass", nullptr)) != nullptr) {
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        if (process == GetCurrentProcessId()) break;
+    }
+    keyboardInput.route(window, keyboardMessage);
+
+    UINT count = 0;
+    if (GetRegisteredRawInputDevices(nullptr, &count, sizeof(RAWINPUTDEVICE)) == UINT(-1)) return;
+    std::vector<RAWINPUTDEVICE> devices(count);
+    if (count) {
+        count = GetRegisteredRawInputDevices(devices.data(), &count, sizeof(RAWINPUTDEVICE));
+        if (count == UINT(-1)) return;
+        devices.resize(count);
+    }
+    HWND camera = nullptr;
+    for (const auto& device : devices) {
+        if (device.usUsagePage != 1 || device.usUsage != 2 || !device.hwndTarget) continue;
+        wchar_t name[64]{};
+        if (!GetClassNameW(device.hwndTarget, name, static_cast<int>(std::size(name)))) continue;
+        const std::wstring_view kind(name);
+        const bool dedicated = kind == L"VodkaRawMouseInput" || kind == L"HustlerRawMouseInput";
+        if (dedicated || kind == L"sgaWindowClass") {
+            mouseOnly = dedicated;
+            camera = device.hwndTarget;
+        }
+        break;
+    }
+    cameraInput.route(camera, cameraMessage);
+    if ((window && !keyboardInput.filter) || (camera && !cameraInput.filter)) nextInputCheck = game.now + 3000;
 }
 
 void Menu::close() {
-    routeCameraMouse(false);
+    routeInput(false);
     if (owner) inputOwnerPop(owner);
     owner = 0;
     resetAt = snipAt = 0;
@@ -164,7 +208,7 @@ void Menu::close() {
 
 void Menu::unload() {
     close();
-    for (const auto& [name, id] : textures) releaseTexture(id);
+    for (const auto& [name, image] : textures) releaseTexture(image.id);
     textures.clear();
     for (const auto& [combo, id] : claims) inputRelease(id);
     claims.clear();
@@ -242,7 +286,7 @@ void Menu::frame() {
                 continue;
             }
             if (chord == VK_F3) {
-                if (vehicle.car.valid()) game.vehicleService(Service::Context, vehicle);
+                if (vehicle.target.car.valid()) game.vehicleService(Service::Context, vehicle.target);
                 vehicle = {};
                 nextVehicleCheck = game.now + 180;
             } else if (chord == VK_F4) {
@@ -267,8 +311,16 @@ void Menu::frame() {
         game.vehicles.remaining = 0;
         nextVehicleCheck = 0;
     }
-    if (stack.empty() && !occupied && game.ready) return drawHud();
-    if (stack.empty()) return;
+    if (stack.empty() && (occupied || !game.playing)) return;
+    if (!stack.empty() || game.now >= nextVehicleCheck) {
+        const auto window = GetForegroundWindow();
+        RECT client{};
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        if (process == GetCurrentProcessId() && GetClientRect(window, &client) && client.right > 0 && client.bottom > 0)
+            aspect = static_cast<float>(client.bottom) / client.right;
+    }
+    if (stack.empty()) return drawHud();
     if (held && down[held] && game.now >= repeatAt) {
         repeatAt = game.now + 90;
         targets.clear();
@@ -291,15 +343,12 @@ void Menu::frame() {
                 game.tell("Windows could not open Snipping Tool. Try Win + Shift + S.");
         }
     }
-    routeCameraMouse(true);
+    routeInput(true);
     mouse();
     if (stack.empty()) return;
     blockGameInput(capture);
-    for (int vk = 1; vk < 256; ++vk) {
-        if (vk == VK_SNAPSHOT || vk == VK_LWIN || vk == VK_RWIN ||
-            (vk >= VK_GAMEPAD_A && vk <= VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT)) continue;
-        blockGameKey(vk);
-    }
+    for (int vk = 1; vk < 256; ++vk)
+        if (menuCaptures(vk)) blockGameKey(vk);
     draw();
 }
 
@@ -313,12 +362,6 @@ void Menu::mouse() {
         pointer = {};
         return;
     }
-    const auto window = GetForegroundWindow();
-    RECT client{};
-    DWORD process = 0;
-    GetWindowThreadProcessId(window, &process);
-    if (process == GetCurrentProcessId() && GetClientRect(window, &client) && client.right > 0 && client.bottom > 0)
-        aspect = static_cast<float>(client.bottom) / client.right;
     const auto previous = pointer.last;
     pointer.last = state;
     if (!pointer.active) {
@@ -330,6 +373,7 @@ void Menu::mouse() {
     const auto pressed = state.buttons & ~previous.buttons;
     const bool moved = state.x != previous.x || state.y != previous.y;
     const int length = static_cast<int>(view.matches.size());
+    const int visible = view.filtering ? searchRows : pageRows;
     if (moved || pressed || state.wheel != previous.wheel) pointer.moved = true;
     if (pointer.dragging) {
         position.x = static_cast<int>(std::lround((state.x - pointer.grabX) * MenuPosition::scale));
@@ -575,8 +619,7 @@ void Menu::dispatch(DWORD vk, bool repeat) {
     if (up || downKey || left || right || vk == VK_PRIOR || vk == VK_NEXT || vk == VK_HOME || vk == VK_END) {
         if (up || downKey) view.selected = (view.selected + (up ? size - 1 : 1)) % size;
         else if (vk == VK_HOME || vk == VK_END) view.selected = vk == VK_HOME ? 0 : size - 1;
-        else view.selected = std::clamp(view.selected + (left || vk == VK_PRIOR ? -visible : visible), 0, size - 1);
-        view.first = std::clamp(view.first, view.selected - visible + 1, view.selected);
+        else view.selected = std::clamp(view.selected + (left || vk == VK_PRIOR ? -pageRows : pageRows), 0, size - 1);
     }
 }
 

@@ -23,6 +23,26 @@ constexpr Key characterSlots[] = {0xd07c7f8d, 0xdea71bfa};
 constexpr Key bodies[] = {0x28b9713f, 0xf31883a7};
 constexpr Key vests[] = {0x63eebfa8, 0xaa9decef};
 
+struct CurrencySlot {
+    int64_t capacity;
+    Key key;
+    uint32_t reserved;
+};
+static_assert(sizeof(CurrencySlot) == 16);
+
+constexpr struct {
+    Key key;
+    int64_t normal, raised;
+} cashSlots[] = {
+    {0xf8248dc6, 20000, Balance::maximum},
+    {0x5a709045, 5000, 250000000},
+    {0x006854cf, 15000, 250000000},
+    {0x81cc2559, 85000, 250000000},
+    {0x3f3827b5, 100000, 250000000},
+    {0x9e5f7b71, 400000, 250000000},
+    {0x33aff5cf, 1500000, 250000000}
+};
+
 struct Storage {
     Record root, owner, closet;
 
@@ -216,61 +236,161 @@ void Runtime::changeInventory(const Job& job) {
     tell("The game did not confirm the armor change.");
 }
 
+void MoneyLimits::sync(bool enable, uint64_t now) {
+    if (enable && now < next) return;
+    wallet = checking = false;
+    next = enable ? now + 100 : 0;
+    if (!enable && !changed) return;
+    if (!catalog) {
+        int matches = 0;
+        const auto site = static_cast<const uint8_t*>(patternFind(
+            "8B 56 38 48 8B 0D ? ? ? ? E8 ? ? ? ? 48 85 C0 0F 84 65 01 00 00 8B 50 08 44 8B 40 10", &matches));
+        int32_t offset = 0;
+        if (matches != 1 || !site || !memRead(site + 6, &offset, sizeof offset)) {
+            next = now + 10000;
+            return;
+        }
+        catalog = reinterpret_cast<uintptr_t>(site + 10) + offset;
+    }
+    uintptr_t manager = 0, items = 0;
+    uint16_t count = 0;
+    if (!memRead(reinterpret_cast<void*>(catalog), &manager, sizeof manager) || !manager ||
+        !memRead(reinterpret_cast<void*>(manager + 0x58), &items, sizeof items) || !items ||
+        !memRead(reinterpret_cast<void*>(manager + 0x60), &count, sizeof count)) return;
+    constexpr Key cash = 0x7c407083;
+    size_t low = 0, high = count;
+    while (low < high) {
+        const size_t mid = low + (high - low) / 2;
+        Key key = 0;
+        if (!memRead(reinterpret_cast<void*>(items + mid * 0x68), &key, sizeof key)) return;
+        if (key < cash) low = mid + 1;
+        else high = mid;
+    }
+    struct Item {
+        Key key;
+        uint8_t padding[12];
+        Key kind;
+        uint8_t attributes[52];
+        uintptr_t slots;
+        uint16_t count, capacity;
+    } item{};
+    static_assert(offsetof(Item, slots) == 0x48 && offsetof(Item, count) == 0x50);
+    if (low >= count || !memRead(reinterpret_cast<void*>(items + low * 0x68), &item, sizeof item) ||
+        item.key != cash || item.kind != cash || !item.slots || !item.count || item.count > item.capacity) return;
+    if (table != item.slots) {
+        table = item.slots;
+        changed = 0;
+    }
+    CurrencySlot rows[64]{};
+    if (item.count > std::size(rows) || !memRead(reinterpret_cast<void*>(table), rows, item.count * sizeof(CurrencySlot))) return;
+    unsigned available = 0;
+    for (size_t i = 0; i < item.count; ++i) {
+        const auto& row = rows[i];
+        const auto it = std::ranges::find_if(cashSlots, [&](const auto& rule) { return rule.key == row.key; });
+        if (it == std::end(cashSlots)) continue;
+        const auto bit = 1u << (it - cashSlots);
+        if (!enable && !(changed & bit)) continue;
+        const auto wanted = enable ? it->raised : it->normal;
+        if (row.capacity != wanted) {
+            if (row.capacity != (enable ? it->normal : it->raised)) {
+                changed &= ~bit;
+                continue;
+            }
+            auto* slot = reinterpret_cast<void*>(table + i * sizeof(CurrencySlot));
+            CurrencySlot current{};
+            if (!memRead(slot, &current, sizeof current) || current.key != row.key || current.capacity != row.capacity ||
+                !memWrite(slot, &wanted, sizeof wanted)) continue;
+            if (enable) changed |= bit;
+        }
+        if (!enable) changed &= ~bit;
+        else available |= bit;
+    }
+    constexpr unsigned bankSlots = (1u << std::size(cashSlots)) - 2;
+    wallet = (available & 1u) != 0;
+    checking = (available & bankSlots) == bankSlots;
+    if (wallet && checking) next = now + 1000;
+}
+
 void Runtime::requestMoney(int account) {
-    if (account < Pocket || account >= Savings) return tell("Family Savings is read-only.");
+    if (std::ranges::find(moneyAccounts, account) == moneyAccounts.end()) return;
     if (!ready || saving) return tell("Wait until your character is ready.");
+    if (account == Checking && bankFault) return tell("BuckMe transactions unavailable for this session.");
     const auto& goal = account == Pocket ? profile.cash[lead] : profile.shared[account - 1];
     if (goal.target < 0) return tell("Set a target amount first.");
-    if (awaiting[account] || deadline[account]) return tell("Waiting for the last transaction.");
-    retryAccount[account] = 0;
-    requestedMoney[account] = true;
-    bankState[account] = "Queued";
+    auto& state = funds[account];
+    if (state.queued || state.deadline) return tell("Waiting for the last transaction.");
+    state.retryAt = 0;
+    state.unconfirmed = -1;
+    state.requested = true;
+    state.waitUntil = now + 5000;
+    state.status = "Queued";
     nextMoney = 0;
 }
 
 void Runtime::economy() {
     if (now < nextMoney) return;
     nextMoney = now + 1000;
-    for (int i = Pocket; i < Accounts; ++i) {
-        auto& goal = i == Pocket ? profile.cash[lead] : profile.shared[i - 1];
-        const bool active = i != Savings && goal.target >= 0 && (goal.hold || requestedMoney[i]);
-        if (!blocked && !active && !deadline[i]) continue;
-        const int64_t actual = moneyGet(i);
-        balances[i] = actual;
-        if (deadline[i]) {
-            if (actual == expected[i]) {
-                deadline[i] = 0;
-                if (actual == goal.target) {
-                    bankState[i] = "Verified";
-                    if (requestedMoney[i]) tell(std::format("{} verified at {} dollars.", accounts[i], actual));
-                    requestedMoney[i] = false;
-                }
-            } else if (now >= deadline[i]) {
-                deadline[i] = 0;
-                requestedMoney[i] = false;
-                if (goal.hold) {
-                    goal.hold = false;
-                    dirty = true;
-                }
-                bankState[i] = "Unconfirmed";
-                tell(std::format("{} did not reach the expected balance. Stopped.", accounts[i]));
+    for (const auto i : moneyAccounts) {
+        auto& state = funds[i];
+        const auto& goal = i == Pocket ? profile.cash[lead] : profile.shared[i - 1];
+        auto& restored = i == Pocket ? walletRestored[lead] : checkingRestored;
+        const bool active = goal.target >= 0 && (goal.hold || state.requested || (goal.restore && !restored));
+        if (!blocked && !active && !state.deadline) continue;
+        const auto actual = state.balance = moneyGet(i);
+        if (state.deadline) {
+            if (actual == state.expected) {
+                state.deadline = 0;
+                state.unconfirmed = -1;
+                state.status = "Verified";
+                if (state.requested) tell(std::format("{} verified at {} dollars.", accounts[i], actual));
+                state.requested = false;
+                if (goal.restore) restored = true;
                 continue;
-            } else {
+            }
+            if (now < state.deadline) {
                 nextMoney = now + 250;
                 continue;
             }
+            state.deadline = 0;
+            state.status = "Unconfirmed";
+            if (state.requested) tell(std::format("{} change unconfirmed. Check the balance before retrying.", accounts[i]));
+            state.requested = false;
+            state.retryAt = now + 2000;
         }
-        if (!active || awaiting[i] || retryAccount[i] > now) continue;
+        if (!active || state.queued || state.retryAt > now) continue;
         if (actual < 0) {
-            bankState[i] = "Unavailable";
-            if (requestedMoney[i]) tell("Can't read this account yet.");
-            requestedMoney[i] = false;
-        } else if (actual == goal.target || (i != Pocket && actual > goal.target)) {
-            bankState[i] = actual == goal.target ? "Matched" : "Above floor";
-            if (requestedMoney[i]) tell(actual == goal.target ? "Already at that balance." : "This account only supports deposits.");
-            requestedMoney[i] = false;
-        } else if (jobs.size() < 3 && !closet.running) {
-            awaiting[i] = true;
+            state.status = "Unavailable";
+            if (state.requested) tell("Can't read this account yet.");
+            state.requested = false;
+            continue;
+        }
+        const bool needsLimit = (i == Pocket && goal.target > cashSlots[0].normal) ||
+            (i == Checking && goal.target > cashSlots[1].normal);
+        if (needsLimit && !profile.noMoneyLimit) {
+            profile.noMoneyLimit = true;
+            dirty = true;
+            moneyLimits.sync(true, now);
+        }
+        if (actual == goal.target) {
+            state.status = "Matched";
+            if (state.requested) tell("Already at that balance.");
+            state.requested = false;
+            state.unconfirmed = -1;
+            if (goal.restore) restored = true;
+            continue;
+        }
+        if (actual == state.unconfirmed || (i == Checking && bankFault)) continue;
+        if (needsLimit && goal.target > actual && !(i == Pocket ? moneyLimits.wallet : moneyLimits.checking)) {
+            state.status = "Waiting for limits";
+            if (state.requested && now >= state.waitUntil) {
+                state.status = "Limits unavailable";
+                tell("Could not raise this account's limit. No money changed.");
+                state.requested = false;
+            }
+            continue;
+        }
+        if (jobs.size() < 3 && !closet.running) {
+            state.queued = true;
             enqueue(JobType::Money, i);
         }
     }
@@ -278,42 +398,40 @@ void Runtime::economy() {
 
 void Runtime::pay(const Job& job) {
     const auto which = static_cast<int>(job.key);
-    if (which < Pocket || which >= Savings) return;
-    auto& goal = which == Pocket ? profile.cash[job.lead] : profile.shared[which - 1];
-    awaiting[which] = false;
-    if (goal.target < 0 || (!goal.hold && !requestedMoney[which])) {
-        requestedMoney[which] = false;
-        return;
-    }
+    if (std::ranges::find(moneyAccounts, which) == moneyAccounts.end()) return;
+    const auto& goal = which == Pocket ? profile.cash[job.lead] : profile.shared[which - 1];
+    auto& state = funds[which];
+    state.queued = false;
+    const bool restored = which == Pocket ? walletRestored[job.lead] : checkingRestored;
+    if (goal.target < 0 || (!goal.hold && !state.requested && (!goal.restore || restored))) return;
     const auto before = moneyGet(which);
-    if (before < 0) {
-        requestedMoney[which] = false;
-        return tell("Wait until the game has loaded this account.");
-    }
-    int64_t amount = goal.target - before;
-    if (!amount || (which != Pocket && amount < 0)) {
-        requestedMoney[which] = false;
+    if (before < 0 || before == goal.target) {
+        nextMoney = 0;
         return;
     }
-    if (which == Checking) amount = std::min<int64_t>(amount, 16777216);
-    const auto intended = before + amount;
-    awaiting[which] = true;
-    const bool accepted = moneyAdd(which, amount) != FALSE;
-    if (player != job.actor || lead != job.lead) return;
-    awaiting[which] = false;
-    if (!accepted) {
-        requestedMoney[which] = false;
-        if (goal.hold) {
-            goal.hold = false;
-            dirty = true;
+    const auto revision = inventoryRevision;
+    const auto amount = goal.target - before;
+    state.queued = true;
+    const auto result = which == Checking ? changeChecking(amount) :
+        moneyAdd(which, amount) ? BankResult::Submitted : BankResult::Declined;
+    if (inventoryRevision != revision || player != job.actor || lead != job.lead) return;
+    state.queued = false;
+    if (result != BankResult::Submitted) {
+        bankFault |= result == BankResult::Fault || result == BankResult::Unsupported;
+        state.status = result == BankResult::NotReady ? "Waiting for account" : bankFault && which == Checking ? "Unavailable" : "Declined";
+        if (state.requested) {
+            if (result == BankResult::NotReady) tell("BuckMe is unavailable. Open checking in the story first.");
+            else if (bankFault && which == Checking) tell("BuckMe transactions unavailable for this session.");
+            else tell(std::format("{} declined the transaction.", accounts[which]));
         }
-        bankState[which] = "Declined";
-        return tell(std::format("{} declined the transaction. Check story limits.", accounts[which]));
+        state.requested = false;
+        state.retryAt = now + 5000;
+        return;
     }
-    bankState[which] = "Checking";
-    expected[which] = intended;
-    deadline[which] = now + 4800;
-    retryAccount[which] = now + 750;
+    state.status = "Checking";
+    state.expected = goal.target;
+    state.unconfirmed = before;
+    state.deadline = now + 4800;
     nextMoney = now + 250;
 }
 

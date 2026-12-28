@@ -20,11 +20,12 @@ bool doorsLocked(Vehicle car, Ped player) {
 SecurityState trackers(Vehicle car, bool remove) {
     Key parts[512];
     const int count = getVehicleParts(car, parts, static_cast<int>(std::size(parts)));
-    auto state = count < 0 || count > static_cast<int>(std::size(parts)) ? SecurityState::Unknown : SecurityState::Clear;
+    SecurityState state;
+    state.complete = count >= 0 && count <= static_cast<int>(std::size(parts));
     for (int i = 0; i < count && i < static_cast<int>(std::size(parts)); ++i) {
         if (std::ranges::find(trackerParts, parts[i]) == std::end(trackerParts)) continue;
-        if (!remove) return SecurityState::Present;
-        state = SecurityState::Present;
+        state.issues = SecurityState::Tracker;
+        if (!remove) break;
         removeVehiclePart(car, parts[i]);
     }
     if (remove) {
@@ -80,28 +81,32 @@ bool VehicleSystems::personalCar(Vehicle car) {
 }
 
 SecurityState VehicleSystems::inspect(Vehicle car, Ped player, SecurityScope scope) const {
-    if (scope != SecurityScope::Entry && VEHICLE::IS_VEHICLE_STOLEN(car)) return SecurityState::Present;
-    if (scope == SecurityScope::Driver && ENTITY::GET_ENTITY_POPULATION_TYPE(car) == 8) return SecurityState::Clear;
-    if (scope != SecurityScope::Driver && doorsLocked(car, player)) return SecurityState::Present;
-    if (scope == SecurityScope::Full && VEHICLE::IS_VEHICLE_ALARM_ACTIVATED(car)) return SecurityState::Present;
-    const auto installed = scope == SecurityScope::Full ? trackers(car, false) : SecurityState::Clear;
-    if (installed == SecurityState::Present) return installed;
-    if (!resolve) return SecurityState::Unknown;
+    const bool stolen = scope != SecurityScope::Entry && VEHICLE::IS_VEHICLE_STOLEN(car);
+    if (scope == SecurityScope::Driver && !stolen && ENTITY::GET_ENTITY_POPULATION_TYPE(car) == 8) return {};
+    const bool locked = scope != SecurityScope::Driver && doorsLocked(car, player);
+    if (scope == SecurityScope::Entry && locked) return {SecurityState::Doors};
+    auto state = scope == SecurityScope::Entry ? SecurityState{} : trackers(car, false);
+    if (locked) state.issues |= SecurityState::Doors;
+    if (stolen) state.issues |= SecurityState::Stolen;
+    if (scope != SecurityScope::Entry && VEHICLE::IS_VEHICLE_ALARM_ACTIVATED(car)) state.issues |= SecurityState::Alarm;
+    if (!resolve) return {state.issues, false};
     alignas(16) const Vehicle ref = car;
     __try {
         const auto entity = resolve(&ref);
         uint32_t id = 0, flags = 0;
-        if (!entity || !memRead(reinterpret_cast<void*>(entity + 0x9c), &id, sizeof id) || (id & 0x3e0000) != 0x40000) return SecurityState::Unknown;
+        if (!entity || !memRead(reinterpret_cast<void*>(entity + 0x9c), &id, sizeof id) || (id & 0x3e0000) != 0x40000) return {state.issues, false};
         const auto powertrain = drive ? drive(id) : 0;
         const bool ignitionKnown = powertrain && memRead(reinterpret_cast<void*>(powertrain + 0x10), &flags, sizeof flags);
-        if (ignitionKnown && (flags & 0x3000)) return SecurityState::Present;
-        if (scope != SecurityScope::Full) return ignitionKnown ? SecurityState::Clear : SecurityState::Unknown;
+        if (ignitionKnown && (flags & 0x3000)) state.issues |= SecurityState::Ignition;
+        if (!ignitionKnown) state.complete = false;
+        if (scope == SecurityScope::Entry || (state.issues & SecurityState::Alarm)) return state;
         const auto security = alarm ? alarm(id) : 0;
         const bool alarmKnown = security && memRead(reinterpret_cast<void*>(security + 0x18), &flags, sizeof flags);
-        if (alarmKnown && (flags & 1)) return SecurityState::Present;
-        return ignitionKnown && alarmKnown ? installed : SecurityState::Unknown;
+        if (alarmKnown && (flags & 1)) state.issues |= SecurityState::Alarm;
+        if (!alarmKnown) state.complete = false;
+        return state;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return SecurityState::Unknown;
+        return {state.issues, false};
     }
 }
 
@@ -115,9 +120,10 @@ void Runtime::scanVehicles(Service request, int budget, VehicleAction shown) {
         const auto current = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
         if (current.valid() && ENTITY::DOES_ENTITY_EXIST(current)) {
             if (quick && (ENTITY::IS_ENTITY_DEAD(current) || PED::IS_PED_GETTING_INTO_A_VEHICLE(player) ||
-                          VEHICLE::GET_PED_IN_VEHICLE_SEAT(current, -1) != player || systems.personalCar(current) ||
-                          systems.inspect(current, player, SecurityScope::Driver) != SecurityState::Present)) return;
-            const VehicleAction action{current, quick ? Service::Security : request, modelKey(current)};
+                          VEHICLE::GET_PED_IN_VEHICLE_SEAT(current, -1) != player || systems.personalCar(current))) return;
+            const auto issues = quick ? systems.inspect(current, player, SecurityScope::Driver).issues : 0u;
+            if (quick && !issues) return;
+            const VehicleAction action{current, quick ? Service::Security : request, modelKey(current), issues};
             if (!recheck || action == shown) scan.best = action;
             return;
         }
@@ -150,7 +156,7 @@ void Runtime::scanVehicles(Service request, int budget, VehicleAction shown) {
             if (ENTITY::IS_ENTITY_DEAD(car) || ENTITY::GET_ENTITY_SPEED(car) > 1.f || ENTITY::IS_ENTITY_IN_AIR(car)) continue;
             if (ENTITY::GET_ENTITY_UPRIGHT_VALUE(car) < .25f && VEHICLE::IS_THIS_MODEL_A_CAR(modelKey(car)) &&
                 !ENTITY::IS_ENTITY_IN_WATER(car)) service = Service::Unflip;
-            else if (!systems.personalCar(car) && systems.inspect(car, player, SecurityScope::Entry) == SecurityState::Present)
+            else if (!systems.personalCar(car) && systems.inspect(car, player, SecurityScope::Entry).issues)
                 service = Service::Unlock;
             else continue;
             if (!recheck) scan.pending.push_back(car);
@@ -165,7 +171,15 @@ void Runtime::scanVehicles(Service request, int budget, VehicleAction shown) {
         scan.closest = distance;
         scan.best = {car, service, modelKey(car)};
     }
-    if (!scan.remaining && quick && !recheck) scan.nearby.swap(scan.pending);
+    if (!scan.remaining && quick && !recheck) {
+        scan.nearby.swap(scan.pending);
+        auto& target = scan.best;
+        if (target.service == Service::Unlock) {
+            if (modelKey(target.car) == target.model && !systems.personalCar(target.car))
+                target.issues = systems.inspect(target.car, player).issues;
+            if (!(target.issues & (SecurityState::Doors | SecurityState::Ignition))) target = {};
+        }
+    }
     if (recheck && (!stillEligible || scan.best.service != shown.service)) scan.best = {};
 }
 
@@ -173,7 +187,8 @@ void Runtime::vehicleService(Service request, VehicleAction shown) {
     if (!ready || saving) return tell("Wait for a playable character and for saving to finish.");
     vehicles.remaining = 0;
     scanVehicles(request, static_cast<int>(vehicles.pool.size()), shown);
-    const auto [car, service, model] = vehicles.best;
+    const auto car = vehicles.best.car;
+    const auto service = vehicles.best.service;
     if (request == Service::Context && !car.valid()) return;
     if (!car.valid()) return tell("Get in a vehicle or stand within 12 meters of it.");
     if (service == Service::Unflip) {
@@ -201,7 +216,7 @@ void Runtime::vehicleService(Service request, VehicleAction shown) {
     std::erase_if(security, [car](const SecurityCheck& check) { return check.car == car; });
     const bool outside = PED::GET_VEHICLE_PED_IS_USING(player, FALSE) != car;
     const bool report = request == Service::Security;
-    security.push_back({car, model, now + 600, outside ? now + 60000 : 0, report});
+    security.push_back({car, vehicles.best.model, now + 600, outside ? now + 60000 : 0, report});
     if (report) tell("Clearing security. Checking locks, alarms and trackers.");
 }
 
@@ -278,13 +293,13 @@ void Runtime::maintainVehicle() {
             continue;
         }
         const auto status = systems.inspect(car, player);
-        if (status == SecurityState::Present || (status == SecurityState::Unknown && check.pass < 2))
+        if (status.issues || (!status.complete && check.pass < 2))
             clearSecurity(car, player);
         check.next = now + 1800;
         if (++check.pass < 3) continue;
-        const auto result = status == SecurityState::Present ? systems.inspect(car, player) : status;
-        if (result == SecurityState::Present) tell("The game kept a vehicle lock, alarm, theft flag or tracker.");
-        else if (check.report && result == SecurityState::Unknown) tell("Security cleanup requested. Some vehicle details could not be read.");
+        const auto result = status.issues ? systems.inspect(car, player) : status;
+        if (result.issues) tell("The game kept a vehicle lock, alarm, theft flag or tracker.");
+        else if (check.report && !result.complete) tell("Security cleanup requested. Some vehicle details could not be read.");
         else if (check.report) tell("No detected locks, armed alarm, theft flag or known tracker.");
         check.report = false;
     }

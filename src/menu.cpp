@@ -21,6 +21,7 @@ std::string dollars(int64_t amount) {
 std::vector<Option>& Menu::section(const std::string& parent, const std::string& key, std::string title, std::string help, const char* icon) {
     auto& page = pages[key];
     page.title = title;
+    page.icon = icon ? icon : pages.at(parent).icon;
     auto& link = pages.at(parent).items.emplace_back(Option{std::move(title), std::move(help), {}});
     link.destination = key;
     link.icon = icon;
@@ -29,17 +30,17 @@ std::vector<Option>& Menu::section(const std::string& parent, const std::string&
 
 Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
     pages["home"].title = "Story mode";
-    auto& player = section("home", "player", "Player", "Manage player assists and screen effects, or recover a stuck camera.", "icons/heart-pulse");
-    auto& looks = section("home", "appearance", "Appearance", "Separate profiles for Jason and Lucia. Save each look with or without clothing.", "icons/user-pen");
-    auto& relationships = section("home", "stats", "Relationship & professionalism", "Hold their shared relationship and each character's professionalism.", "icons/heart-handshake");
-    auto& cars = section("home", "cars", "Vehicles", "Service your current vehicle or the closest one within 12 meters.", "icons/car-front");
-    auto& weapons = section("home", "weapons", "Weapons & inventory", "Give or remove weapons and inventory items, or choose an effect for your shots.", "icons/target");
-    auto& world = section("home", "world", "Time & weather", "Set the time, follow your PC clock or let the story decide.", "icons/sun-moon");
-    auto& funds = section("home", "funds", "Money", "One wallet per lead. The stash and bank balances come from the game.", "icons/wallet");
-    auto& discovery = section("home", "discovery", "Wardrobe & map", "These actions can change your save. Make a separate manual save first.", "icons/shirt");
+    auto& player = section("home", "player", "Player", "Manage player assists and screen effects, or recover a stuck camera.", "hud/health");
+    auto& looks = section("home", "appearance", "Appearance", "Save a look for Jason or Lucia, with or without clothing.", "hud/appearance");
+    auto& relationships = section("home", "stats", "Relationship & professionalism", "Hold their shared relationship and each character's professionalism.", "hud/relationship");
+    auto& cars = section("home", "cars", "Vehicles", "Service your current vehicle or the closest one within 12 meters.", "hud/vehicle");
+    auto& weapons = section("home", "weapons", "Weapons & inventory", "Give or remove weapons and inventory items, or choose an effect for your shots.", "hud/weapon");
+    auto& world = section("home", "world", "Time & weather", "Set the time, follow your PC clock or let the story decide.", "hud/time");
+    auto& funds = section("home", "funds", "Money", "Set a wallet target for each character or manage shared BuckMe checking.", "hud/bank");
+    auto& discovery = section("home", "discovery", "Wardrobe & map", "These actions can change your save. Make a separate manual save first.", "hud/wardrobe");
     teleportPages();
-    section("home", "keys", "Shortcuts", "Review all shortcuts. Press Tab on an action to assign, replace or delete a key.", "icons/keyboard");
-    auto& settings = section("home", "settings", "Settings", "Reset effects and locks or view the trainer version and credits.", "icons/settings");
+    section("home", "keys", "Shortcuts", "Review all shortcuts. Press Tab on an action to assign, replace or delete a key.", "hud/shortcuts");
+    auto& settings = section("home", "settings", "Settings", "Reset effects and locks or view the trainer version and credits.", "hud/guide");
 
     for (const auto& setting : switches) {
         auto& menu = setting.target == Switch::Vehicle ? cars : player;
@@ -204,34 +205,37 @@ Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
             game.chooseWeather(static_cast<Key>(skyType.key));
         }, [this, skyType] { return game.profile.weather == skyType.key ? "Selected" : ""; }, std::format("sky.{:08x}", skyType.key)});
     }
-    for (int i = Pocket; i < Accounts; ++i) {
-        if (i == Savings) {
-            funds.push_back({accounts[i], "Read-only. Transfer through the BuckMe app to fund Family Savings.", {}, [this, i] { return dollars(game.balances[i]); }});
-            continue;
-        }
+    for (const auto i : moneyAccounts) {
         const auto label = std::string(accounts[i]);
-        auto& account = section("funds", label, label, i == Pocket ? "Set or hold this lead's wallet balance. Lowering the target can remove cash." : "Deposits only. A floor tops up spending and leaves higher balances alone.");
-        funds.back().value = [this, i] { return dollars(game.balances[i]); };
-        account.push_back({"Current balance", i == Checking ? "BuckMe checking must be open in this save." : "The last balance read from the game.", {}, [this, i] { return dollars(game.balances[i]); }});
-        account.push_back({"Target amount", "Type the amount or use the arrow keys to choose a digit and adjust it. Confirm to save the target.", [this, i](int) {
+        auto& account = section("funds", label, label, i == Pocket ? "Set this character's cash. Jason and Lucia each have their own target." :
+            "Shared checking. Open BuckMe in the story first.", i == Pocket ? "hud/wallet" : "hud/buckme");
+        funds.back().value = [this, i] { return dollars(game.funds[i].balance); };
+        account.push_back({"Current balance", "The last balance read from the game.", {}, [this, i] { return dollars(game.funds[i].balance); }});
+        account.push_back({"Target amount", "Type a value from $0 to " + dollars(Balance::maximum) + " or use the arrows. Saving a target alone does not move money.", [this, i](int) {
             if (!game.ready) return game.tell("Load a character first.");
             const auto& goal = i == Pocket ? game.profile.cash[game.lead] : game.profile.shared[i - 1];
-            if (goal.hold || game.deadline[i] || game.awaiting[i]) return game.tell("Turn off the lock and wait for any transaction first.");
-            const auto initial = goal.target >= 0 ? goal.target : std::max<int64_t>(0, game.balances[i]);
-            number = NumberEntry{accounts[i], initial, 999999999, [this, i](int value) {
+            const auto& state = game.funds[i];
+            if (goal.hold || state.deadline || state.queued || state.requested) return game.tell("Turn off the hold and wait for any transaction first.");
+            const auto initial = goal.target >= 0 ? goal.target : std::clamp<int64_t>(state.balance, 0, Balance::maximum);
+            number = NumberEntry{accounts[i], initial, Balance::maximum, [this, i](int value) {
                 auto& target = i == Pocket ? game.profile.cash[game.lead] : game.profile.shared[i - 1];
                 target.target = value;
-                game.tell("Target saved. Choose Set, Deposit or Hold to use it.");
+                if (target.restore) (i == Pocket ? game.walletRestored[game.lead] : game.checkingRestored) = true;
+                game.funds[i].status.clear();
+                game.funds[i].unconfirmed = -1;
+                game.tell("Target saved. Choose Set balance to apply it now.");
             }, game.lead};
         }, [this, i] {
             if (game.lead < 0) return std::string("Load game");
             const auto target = i == Pocket ? game.profile.cash[game.lead].target : game.profile.shared[i - 1].target;
             return target < 0 ? std::string("Not set") : dollars(target);
         }});
-        account.push_back({i == Pocket ? "Set balance" : "Deposit up to target", i == Pocket ? "This can spend cash if the target is lower than the current balance." : "Only the difference is deposited. The story can limit the amount.", [this, i](int) {
+        account.push_back({"Set balance",
+            "Apply once. A lower target removes money. Larger targets raise the wallet and checking limits automatically.", [this, i](int) {
             game.requestMoney(i);
-        }, [this, i] { return game.bankState[i]; }, {}, false, 0, true});
-        account.push_back({i == Pocket ? "Hold exact balance" : "Keep minimum", i == Pocket ? "Will debit or credit this wallet even after a reload. Set a target first." : "Will top up the account when the balance falls below your target.", [this, i](int) {
+        }, [this, i] { return game.funds[i].status; }, {}, false, 0, true});
+        account.push_back({"Hold exact balance",
+            "Restore the target after spending or earning money, even in another save. Turn this off to edit the target.", [this, i](int) {
             if (!game.ready) return game.tell("Wait for a character.");
             auto& goal = i == Pocket ? game.profile.cash[game.lead] : game.profile.shared[i - 1];
             if (goal.target < 0) return game.tell("Set a target amount first.");
@@ -239,12 +243,32 @@ Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
             goal.hold = !goal.hold;
             game.dirty = true;
             if (goal.hold) game.requestMoney(i);
-            else game.requestedMoney[i] = false;
+            else game.funds[i].requested = false;
         }, [this, i] {
             if (game.lead < 0) return "Load game";
             return (i == Pocket ? game.profile.cash[game.lead].hold : game.profile.shared[i - 1].hold) ? "On" : "Off";
         }, {}, false, 0, true});
+        account.push_back({"Restore on load", "Apply the target once after loading any save. You can spend and earn normally when Hold is off.", [this, i](int) {
+            if (!game.ready) return game.tell("Wait for a character.");
+            auto& goal = i == Pocket ? game.profile.cash[game.lead] : game.profile.shared[i - 1];
+            if (goal.target < 0) return game.tell("Set a target amount first.");
+            goal.restore = !goal.restore;
+            (i == Pocket ? game.walletRestored[game.lead] : game.checkingRestored) = true;
+            game.dirty = true;
+        }, [this, i] {
+            if (game.lead < 0) return "Load game";
+            return (i == Pocket ? game.profile.cash[game.lead].restore : game.profile.shared[i - 1].restore) ? "On" : "Off";
+        }, {}, false, 0, true});
     }
+    funds.push_back({"No money limit", "Large Wallet and BuckMe targets turn this on automatically. Turning it off can cut excess funds on the next load.", [this](int) {
+        auto& enabled = game.profile.noMoneyLimit;
+        enabled = !enabled;
+        game.moneyLimits.sync(enabled, game.now);
+        game.dirty = true;
+    }, [this] {
+        if (!game.profile.noMoneyLimit) return "Off";
+        return game.moneyLimits.wallet && game.moneyLimits.checking ? "On" : "Waiting";
+    }, {}, false, 0, true, "hud/cash"});
 
     for (auto collection : {WardrobeAction::Clothes, WardrobeAction::Salon, WardrobeAction::All}) {
         const char* caption = collection == WardrobeAction::All ? "Unlock wardrobe & salon" : collection == WardrobeAction::Salon ? "Unlock salon styles" : "Unlock clothing";
@@ -291,7 +315,7 @@ Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
     credits.push_back({"Modmee Character Editor", "Modmee and contributors. Character data and wardrobe research. KLVS and Z-ROX.", {}});
     credits.push_back({"Outfit & Body Manager", "Flock / relevant3131. Face geometry and landmark research.", {}});
     credits.push_back({"Character Creator", "Character Creator by pictoe. Character catalog and tone references.", {}});
-    credits.push_back({"with icons", "Plush icons by with icons contributors. MIT license.", {}});
+    credits.push_back({"Rockstar Games", "Grand Theft Auto VI logos, illustration, map icons and HUD artwork. Peng Boy is an unofficial trainer.", {}});
     credits.push_back({"Xelu", "Keyboard and mouse prompts by Nicolae Berbece and Paul Paun. CC0.", {}});
     for (auto& [key, page] : pages) {
         for (auto& option : page.items) if (!option.id.empty() && !option.confirm) actions.emplace(option.id, &option);
@@ -523,7 +547,7 @@ void Menu::inventoryPages() {
 }
 
 void Menu::teleportPages() {
-    auto& page = section("home", "travel", "Teleport", "Move on foot or take the vehicle you're driving. Avoid jumps during missions.", "icons/map-pin");
+    auto& page = section("home", "travel", "Teleport", "Move on foot or take the vehicle you're driving. Avoid jumps during missions.", "hud/plane");
     page.push_back({"Teleport to waypoint", "Place a waypoint on land first. The game loads the ground at the pin.", [this](int) {
         game.teleport(Trip::Waypoint);
     }, {}, "travel.waypoint"});

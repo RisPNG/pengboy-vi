@@ -67,8 +67,9 @@ void preferences(Profile& p, Visit visit) {
         const std::string prefix = std::string(names[i]) + ".";
         visit(prefix + "professional", p.professional[i], 0, 1);
         visit(prefix + "temper", p.temper[i], 0, static_cast<int>(std::size(tempers)) - 1);
-        visit(prefix + "cash", p.cash[i].target, 0, 999999999);
+        visit(prefix + "cash", p.cash[i].target, 0, Balance::maximum);
         visit(prefix + "cash.hold", p.cash[i].hold, 0, 1);
+        visit(prefix + "cash.restore", p.cash[i].restore, 0, 1);
     }
     appearances(p, [&](int, const std::string& prefix, Appearance& look) {
         visit(prefix + "strength", look.strength, 5, 100);
@@ -77,10 +78,12 @@ void preferences(Profile& p, Visit visit) {
         visit(prefix + "undyed", look.undyed, 0, 1);
         for (int j = 0; j < Locks; ++j) visit(prefix + "lock." + locks[j], look.hold[j], 0, 1);
     });
-    for (int i = 1; i < Accounts; ++i) {
+    visit("noMoneyLimit", p.noMoneyLimit, 0, 1);
+    for (int i = 1; i < Savings; ++i) {
         const std::string account = accounts[i];
-        visit(account, p.shared[i - 1].target, 0, 999999999);
-        visit(account + ".hold", p.shared[i - 1].hold, 0, 1);
+        visit(account, p.shared[i - 1].target, 0, Balance::maximum);
+        visit(account + (i == Checking ? ".exact" : ".hold"), p.shared[i - 1].hold, 0, 1);
+        if (i == Checking) visit(account + ".restore", p.shared[i - 1].restore, 0, 1);
     }
 }
 }
@@ -99,9 +102,8 @@ Profile Profile::read(const std::filesystem::path& file) {
         if (it != fields.end() && parse(it->second, n) && n >= lo && n <= hi)
             val = static_cast<std::remove_reference_t<decltype(val)>>(n);
     });
-    for (auto& cash : p.cash) if (cash.target < 0) cash.hold = false;
-    for (auto& account : p.shared) if (account.target < 0) account.hold = false;
-    p.shared[Savings - 1] = {};
+    for (auto& cash : p.cash) if (cash.target < 0) cash = {};
+    for (auto& account : p.shared) if (account.target < 0) account = {};
     parse(fields["vehicle"], p.vehicle, 16);
     parse(fields["weather"], p.weather, 16);
     if (std::ranges::none_of(catalog::vehicles, [&p](const Choice& c) { return p.vehicle == c.key; })) p.vehicle = 0;

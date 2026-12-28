@@ -17,7 +17,7 @@ struct MenuKey {
 
 inline constexpr MenuKey fixedKeys[] = {
     {VK_F2, "Toggle trainer", "Tap to open or close Peng Boy. Hold to move it back to the top left."},
-    {VK_F3, "Vehicle action", "Face a parked vehicle within 5 meters. Unlock doors or ignition and clear security, or flip it upright. Personal cars can still be flipped."},
+    {VK_F3, "Vehicle action", "Clear the issues shown while driving or riding. On foot, face a vehicle within 5 meters to unlock it or flip it upright."},
     {VK_F4, "Clear wanted & heat", "Release the wanted lock and clear the search and heat for both loaded leads."}
 };
 
@@ -38,6 +38,7 @@ struct Page {
     std::string title;
     std::vector<Option> items{};
     bool searchChildren = false;
+    const char* icon = nullptr;
 };
 
 struct NumberEntry {
@@ -90,8 +91,7 @@ private:
     HMODULE plugin;
     static constexpr auto capture = VH_BLOCK_MOUSE | VH_BLOCK_MOUSE_POINTER;
     int owner = 0;
-    HHOOK cameraFilter = nullptr;
-    uint64_t nextCameraCheck = 0, resetAt = 0;
+    uint64_t nextInputCheck = 0, resetAt = 0;
     bool closeOnRelease = false;
     HWND snipWindow = nullptr;
     DWORD clipboard = 0;
@@ -99,7 +99,11 @@ private:
     Pointer pointer;
     float aspect = 9.f / 16.f;
     std::vector<HitArea> targets;
-    std::map<std::string, int, std::less<>> textures;
+    struct Artwork {
+        int id;
+        int width = 0, height = 0;
+    };
+    std::map<std::string, Artwork, std::less<>> textures;
     std::map<uint32_t, int> claims;
     void claimShortcut(uint32_t combo, const std::string& label);
     void registerControls();
@@ -113,7 +117,14 @@ private:
     std::optional<size_t> renaming;
     std::string nameDraft;
     bool removing = false;
-    VehicleAction vehicle;
+    struct VehiclePrompt {
+        VehicleAction target;
+        const char* icon = "hud/vehicle";
+        const char* caption = nullptr;
+        std::string details;
+        VehiclePrompt() = default;
+        explicit VehiclePrompt(VehicleAction selected);
+    } vehicle;
     uint64_t nextVehicleCheck = 0;
     uint32_t chord = 0;
     struct Input { DWORD vk; bool up; };
@@ -121,7 +132,7 @@ private:
     bool down[256]{};
     DWORD held = 0;
     uint64_t repeatAt = 0, confirmUntil = 0;
-    static constexpr int visible = 11;
+    static constexpr int pageRows = 11, searchRows = 6;
 
     std::vector<Option>& section(const std::string& parent, const std::string& key, std::string title, std::string help, const char* icon = nullptr);
     void appearancePages(int who);
@@ -131,10 +142,10 @@ private:
     void enter(const std::string& key);
     void filter();
     void close();
-    void routeCameraMouse(bool menuOpen);
+    void routeInput(bool menuOpen);
     void mouse();
     void dispatch(DWORD key, bool repeat);
-    bool drawArt(std::string_view name, float x, float y, float height, float opacity = 1.f);
+    bool drawArt(std::string_view name, float x, float y, float height, float width = 0.f);
     void activate(Option& item, int delta);
     void drawHud();
     void draw();

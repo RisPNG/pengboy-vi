@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PengBoy VERSION 0.7.6 LANGUAGES CXX)
+project(PengBoy VERSION 0.10.0 LANGUAGES CXX)
 
 if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "Build for Windows x64 with Visual C++")
