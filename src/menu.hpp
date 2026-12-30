@@ -18,7 +18,7 @@ struct MenuKey {
 inline constexpr MenuKey fixedKeys[] = {
     {VK_F2, "Toggle trainer", "Tap to open or close Peng Boy. Hold to move it back to the top left."},
     {VK_F3, "Vehicle action", "Clear the issues shown while driving or riding. On foot, face a vehicle within 5 meters to unlock it or flip it upright."},
-    {VK_F4, "Clear wanted & heat", "Release the wanted lock and clear the search and heat for both loaded leads."}
+    {VK_F4, "Clear wanted & heat", "Clear pursuits, reports and police recognition for both loaded leads, even at zero stars."}
 };
 
 struct Option {
@@ -40,6 +40,7 @@ struct Page {
     bool searchChildren = false;
     const char* icon = nullptr;
     bool searchValues = false;
+    int skillsFor = -1;
 };
 
 struct NumberEntry {

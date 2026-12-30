@@ -2,8 +2,10 @@
 
 #include <cstdint>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <string_view>
+#include <variant>
 
 namespace victory {
 using Key = uint32_t;
@@ -44,12 +46,23 @@ struct Choice { Model key; const char* name; const char* group; };
 struct WeaponDamage { Key weapon; int damage; };
 enum BodyGroup { Proportions, BodyFat, Muscle };
 struct Control { Key more, less; const char* name; const char* group; BodyGroup type; int share; };
-struct BodyPreset { const char* name; BodyGroup type; int amount; };
+struct BodyAdjustment { BodyGroup type; int amount; };
+struct CharacterBody { Model model; const char* group; std::span<const std::optional<int16_t>> values; };
+struct BodyPreset { const char* name; std::variant<BodyAdjustment, CharacterBody> source; };
 struct Face { Model model; Key item; const char* name; int fit; };
 struct Tone { Key item, swatch; };
 struct Style { Key item; int fit; bool dye; const char* name; const char* origin; Model model; };
 struct BarberItem { Key kit; BarberPart part; const char* name; Key pieces[std::size(facialStyles)]; };
 struct Garment { Key item; uint8_t category, fit, flags, salon; };
+enum class AccessorySlot { Headwear, Eyewear };
+struct AccessoryKit { Key item; Model model; };
+struct Accessory {
+    AccessorySlot slot;
+    Lead lead;
+    const char* name;
+    Key item, pack;
+    std::span<const Key> variants;
+};
 
 namespace catalog {
 inline constexpr WeaponDamage rounds[] = {
@@ -74,6 +87,9 @@ extern const std::span<const Style> styles;
 extern const std::span<const BarberItem> barber;
 extern const std::span<const Key> clothingCategories;
 extern const std::span<const Garment> wardrobe;
+extern const std::span<const Accessory> accessories;
+extern const std::span<const AccessoryKit> accessoryKits;
+std::optional<AccessorySlot> accessorySlot(Key category);
 bool outfitPiece(Key category, Key item);
 }
 }

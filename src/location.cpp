@@ -46,7 +46,7 @@ struct NoticeList {
 static_assert(offsetof(Notice, type) == 0x48 && sizeof(Notice) == 0x50);
 }
 
-bool LocationBanner::poll(District& here, bool hold) {
+bool LocationHud::poll(District& here, int bannerMode) {
     if (!base) base = gameImage(locationCode);
     if (!base) return false;
     __try {
@@ -58,18 +58,26 @@ bool LocationBanner::poll(District& here, bool hold) {
             if ((pool->status[i] & pool->required) != pool->required) continue;
             const auto tracker = pool->data + i * pool->stride;
             if ((*reinterpret_cast<const uintptr_t*>(tracker + 8) & ~uintptr_t{15}) != player) continue;
+            const auto local = reinterpret_cast<const Zone*(*)(uintptr_t)>(base + currentZone)(tracker);
+            if (local && !local->inactive && !local->hidden) here.area = local->key;
+            here.nameTime = *reinterpret_cast<const int*>(base + areaTimer);
+            if (bannerMode == OriginalBanners) return true;
             const auto district = reinterpret_cast<const Zone*>(tracker + districtZone);
-            const auto zone = hold && district->key && district->name && !district->inactive && !district->hidden
-                ? district : reinterpret_cast<const Zone*(*)(uintptr_t)>(base + currentZone)(tracker);
+            const auto zone = district->key && district->name && !district->inactive && !district->hidden
+                ? district : local;
             if (!zone || zone->hidden || zone->inactive || !zone->key) return true;
-            const auto record = reinterpret_cast<const uint8_t*(*)(Key)>(base + discovery)(zone->key);
-            here = {zone->key, *reinterpret_cast<const int*>(base + areaTimer), zone->name, zone->subtitle,
-                record && (record[0x10] & 1) != 0};
+            here.key = zone->key;
+            here.name = zone->name;
+            here.subtitle = zone->subtitle;
+            if (bannerMode == OnEntry) {
+                if (here.key == previousDistrict) return true;
+                const auto record = reinterpret_cast<const uint8_t*(*)(Key)>(base + discovery)(zone->key);
+                here.discovered = record && (record[0x10] & 1) != 0;
+                if (!here.discovered) return true;
+            }
             break;
         }
-        if (!hold || !here.key) return true;
-        if (here.nameTime < 650)
-            InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(base + areaTimer), 1100, here.nameTime);
+        if (!here.key) return true;
         reinterpret_cast<Access>(base + enterGameLock.rva)(base + uiLock);
         __try {
             const auto manager = reinterpret_cast<uintptr_t(*)()>(base + hud)();
@@ -91,9 +99,12 @@ bool LocationBanner::poll(District& here, bool hold) {
     }
 }
 
-bool LocationBanner::show(const District& here, bool hold) {
+bool LocationHud::show(const District& here, int bannerMode, int nameDuration) {
     if (!base) return false;
     __try {
+        if (nameDuration)
+            InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(base + areaTimer), nameDuration, here.nameTime);
+        if (bannerMode == OriginalBanners) return true;
         reinterpret_cast<Access>(base + enterGameLock.rva)(base + uiLock);
         __try {
             const auto manager = reinterpret_cast<void*(*)()>(base + hud)();
@@ -104,7 +115,7 @@ bool LocationBanner::show(const District& here, bool hold) {
             auto& notice = *reinterpret_cast<Notice*>(record);
             notice.category = 0xb603beda;
             notice.type = 0;
-            notice.seconds = hold ? -1.f : 4.f;
+            notice.seconds = bannerMode == Always ? -1.f : 4.f;
             *reinterpret_cast<uint64_t*>(record + 0x58) = here.name;
             *reinterpret_cast<uint64_t*>(record + 0x60) = here.name;
             *reinterpret_cast<uint64_t*>(record + 0x90) = here.subtitle;

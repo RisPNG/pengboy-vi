@@ -63,9 +63,11 @@ void preferences(Profile& p, Visit visit) {
     visit("menu.y", p.menu.y, -100 * MenuPosition::scale, 100 * MenuPosition::scale);
     visit("moveMeters", p.moveMeters, 1, Profile::maxMeters);
     visit("itemQuantity", p.itemQuantity, 1, Profile::maxQuantity);
+    visit("parachute", p.parachute, StoryParachute, ParachuteModes - 1);
     visit("speedUnit", p.speedUnit, 0, 2);
     visit("speedCorner", p.speedCorner, 0, 3);
     visit("locationBanner", p.locationBanner, OriginalBanners, LocationModes - 1);
+    visit("locationName", p.locationName, OriginalBanners, LocationModes - 1);
     visit("bothLeads", p.bothLeads, 0, 1);
     visit("wanted", p.wanted, 0, 6);
     visit("wanted.lock", p.wantedLock, WantedOff, Hard);
@@ -84,13 +86,13 @@ void preferences(Profile& p, Visit visit) {
         visit(prefix + "cash", p.cash[i].target, 0, Balance::maximum);
         visit(prefix + "cash.hold", p.cash[i].hold, 0, 1);
         visit(prefix + "cash.restore", p.cash[i].restore, 0, 1);
+        for (int j = 0; j < Locks; ++j) visit(prefix + "lock." + locks[j], p.looks[i].hold[j], 0, 1);
     }
-    appearances(p, [&](int, const std::string& prefix, Appearance& look) {
+    appearances(p, [&](int, const std::string& prefix, Look& look) {
         visit(prefix + "strength", look.strength, 5, 100);
         visit(prefix + "shade", look.shade, -100, 100);
         visit(prefix + "size", look.size, 100, Appearance::maxSize);
         visit(prefix + "undyed", look.undyed, 0, 1);
-        for (int j = 0; j < Locks; ++j) visit(prefix + "lock." + locks[j], look.hold[j], 0, 1);
     });
     visit("noMoneyLimit", p.noMoneyLimit, 0, 1);
     for (int i = 1; i < Savings; ++i) {
@@ -120,23 +122,21 @@ Profile Profile::read(const std::filesystem::path& file) {
         if (it != fields.end() && parse(it->second, n) && n >= lo && n <= hi)
             val = static_cast<std::remove_reference_t<decltype(val)>>(n);
     });
+    if (!fields.contains("locationName")) p.locationName = p.locationBanner;
     for (auto& cash : p.cash) if (cash.target < 0) cash = {};
     for (auto& account : p.shared) if (account.target < 0) account = {};
     parse(fields["vehicle"], p.vehicle, 16);
     parse(fields["weather"], p.weather, 16);
     if (std::ranges::none_of(catalog::vehicles, [&p](const Choice& c) { return p.vehicle == c.key; })) p.vehicle = 0;
     if (std::ranges::none_of(catalog::weather, [&p](const Choice& c) { return p.weather == c.key; })) p.weather = 0;
-    appearances(p, [&](int i, const std::string& prefix, Appearance& look) {
+    appearances(p, [&](int i, const std::string& prefix, Look& look) {
         Model donor = 0;
         if (parse(fields[prefix + "features"], donor, 16) && std::ranges::any_of(catalog::faces, [donor, i](const Face& f) {
             return f.model == donor && (!f.fit || f.fit == i + 1);
         })) look.donor = donor;
         for (int j = 0; j < Parts; ++j) {
             if (j == Dye && look.undyed) continue;
-            if (j == Head && !look.donor && !fields[prefix + "features"].empty()) {
-                look.hold[FaceLock] = false;
-                continue;
-            }
+            if (j == Head && !look.donor && !fields[prefix + "features"].empty()) continue;
             Piece item{};
             std::istringstream line(fields[prefix + slots[j]]);
             if (!(line >> std::hex >> item.item >> item.pack >> item.fit) || !item.item || item.fit >> 24 != 0xff) continue;
@@ -158,7 +158,6 @@ Profile Profile::read(const std::filesystem::path& file) {
             }
             if (selection.pieces.size() == count && (line >> std::ws).eof()) look.facialHair[j] = std::move(selection);
         }
-        if (!look.facialHair[Beard] && !look.facialHair[BeardColor]) look.hold[FacialHairLock] = false;
         if (fields.contains(prefix + "clothing")) {
             std::istringstream outfit(fields[prefix + "clothing"]);
             int count = 0;
@@ -174,7 +173,6 @@ Profile Profile::read(const std::filesystem::path& file) {
                 if (static_cast<int>(look.clothing.size()) != count || !(outfit >> std::ws).eof()) look.clothing.clear();
             }
         }
-        if (look.clothing.empty()) look.hold[ClothingLock] = false;
         for (auto& control : catalog::controls) {
             const auto pos = fields.find(std::format("{}shape.{:08x}", prefix, control.more));
             int n = 0;
@@ -182,6 +180,10 @@ Profile Profile::read(const std::filesystem::path& file) {
         }
     });
     for (int who = 0; who < Leads; ++who) {
+        auto& current = p.looks[who];
+        if (!current.donor && !current.parts[Head].item) current.hold[FaceLock] = false;
+        if (!current.facialHair[Beard] && !current.facialHair[BeardColor]) current.hold[FacialHairLock] = false;
+        if (current.clothing.empty()) current.hold[ClothingLock] = false;
         for (size_t i = 0; i < p.savedLooks[who].size(); ++i) {
             auto& slot = p.savedLooks[who][i];
             if (!slot) continue;
@@ -226,7 +228,7 @@ bool Profile::write(const std::filesystem::path& file) const {
         for (size_t i = 0; i < savedLooks[who].size(); ++i)
             if (const auto& slot = savedLooks[who][i])
                 out << std::format("{}.looks.{}.name={}\n", names[who], i + 1, slot->name);
-    appearances(*this, [&](int, const std::string& prefix, const Appearance& look) {
+    appearances(*this, [&](int, const std::string& prefix, const Look& look) {
         if (look.donor) out << std::format("{}features={:016x}\n", prefix, look.donor);
         for (int j = 0; j < Parts; ++j) {
             const auto& part = look.parts[j];

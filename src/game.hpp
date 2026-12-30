@@ -15,27 +15,29 @@ inline constexpr GameCode enterGameLock{0x00004b40, {0x41, 0x57, 0x41, 0x56, 0x5
 inline constexpr GameCode leaveGameLock{0x04d9dab0, {0x48, 0x8b, 0x01, 0xff, 0x49, 0x10, 0x75, 0x2a, 0x49, 0xb8, 0x00, 0x00}};
 uintptr_t gameImage(std::span<const GameCode> required, std::span<const GameCode> extra = {});
 
+enum class LocationPart { Banner, Name, Both };
+
 struct District {
-    Key key = 0;
+    Key key = 0, area = 0;
     int nameTime = 0;
     uint64_t name = 0, subtitle = 0;
     bool discovered = false, showing = false, occupied = false;
 };
 
-struct LocationBanner {
+struct LocationHud {
     uintptr_t base = 0;
     uint32_t message = 0;
-    Key previous = 0;
-    int nameTime = 0;
-    uint64_t next = 0;
+    Key previousDistrict = 0, previousArea = 0;
+    uint64_t next = 0, nextBanner = 0;
     bool unavailable = false;
 
-    bool poll(District& here, bool hold);
-    bool show(const District& here, bool hold);
-    void reset();
+    bool poll(District& here, int bannerMode);
+    bool show(const District& here, int bannerMode, int nameDuration);
+    void reset(LocationPart part = LocationPart::Both);
 };
 
-enum class JobType { Spawn, GiveWeapon, RemoveWeapon, GiveItem, RemoveItem, WearArmor, RemoveArmor, TakeOffOutfit, Money };
+enum class JobType { Spawn, GiveWeapon, RemoveWeapon, GiveItem, RemoveItem, WearArmor, RemoveArmor, TakeOffOutfit, Headwear, Eyewear, Money };
+inline constexpr Key parachuteItem = 0x02874ce7;
 enum class Trip { Waypoint, Return, Save, Saved, Forward, Backward, Left, Right, North, East, South, West, Up, Down };
 enum class Service { Repair, Clean, Unlock, Security, Unflip, Context };
 enum class WardrobeAction { Clothes, Salon, All, RemoveUnworn };
@@ -151,7 +153,7 @@ struct PoliceHeat {
 };
 
 struct PoliceStatus {
-    bool pursuit = false, records = false;
+    bool pursuit = false, reports = false, records = false;
     uint64_t checkAt = 0, finishAt = 0, releaseAt = 0;
     int level = 0, limit = 0, cap = -1, chase = -1;
     bool suppressed = false;
@@ -200,7 +202,8 @@ struct Observation {
     bool clothingReady = false;
     std::map<Key, int> shape;
     std::vector<Key> unpaired;
-    std::optional<int> presetValue(BodyPreset preset, const Control& control) const;
+    bool copyFeature(Look& look, int who, Lock group) const;
+    std::optional<int> presetValue(const BodyPreset& preset, size_t index) const;
 };
 
 struct PieceUpdate {
@@ -250,12 +253,13 @@ struct AppearanceState {
     std::array<Observation, Leads> original{};
     std::array<std::array<std::string, Locks>, Leads> feedback{};
     std::array<std::array<bool, Locks>, Leads> requested{};
-    std::array<std::array<bool, Locks>, Leads> restoring{};
     std::vector<PendingLook> actors;
     uint64_t nextScan = 0;
     uint64_t nextPiece = 0;
     uint64_t nextObserve = 0;
     size_t cursor = 0;
+    enum Source { Live, Selection, Original };
+    bool readFeature(Look& target, int who, Lock group, Source source = Live) const;
 };
 
 using Guid = std::array<Key, 4>;
@@ -286,10 +290,29 @@ struct WardrobeRun {
 
 struct PlayerEffects {
     Ped actor;
-    bool shield = false, air = false, firing = false;
+    bool shield = false, air = false, staminaFlag = false, infiniteAmmo = false, firing = false;
+    float depletion = 0.f;
     uint64_t nextMeter = 0, nextAmmo = 0, nextShot = 0;
     Key weapon = 0;
     int rounds = -1;
+    float shotAge = 0.f;
+};
+
+struct Training {
+    enum Skill { Strength, Cardio, Focus, All };
+    static constexpr int regularMax = 4;
+    static constexpr const char* labels[] = {"Strength", "Cardio", "Focus"};
+    struct Binding {
+        uintptr_t map = 0;
+        uint32_t slot = 0;
+    } source, candidate;
+    int who = -1;
+    std::array<int, All> level{}, target{};
+    uintptr_t image = 0, base = 0, size = 0, cursor = 0, found = 0;
+    bool ambiguous = false;
+    uint64_t next = 0;
+
+    void refresh(int character, uint64_t now);
 };
 
 struct MoneyLimits {
@@ -316,7 +339,7 @@ struct Runtime {
     std::filesystem::path path;
     bool supported = false, dirty = false;
     uint64_t now = 0, nextSave = 0;
-    uint64_t nextStats = 0, nextFuel = 0;
+    uint64_t nextStats = 0, nextFuel = 0, nextParachute = 0;
     uint64_t nextTime = 0, nextWeather = 0, nextMoney = 0, gradeAt = 0;
     uint64_t readyAt = 0;
     Ped player;
@@ -334,14 +357,16 @@ struct Runtime {
     std::optional<Place> previousPlace;
     uint64_t inventoryRevision = 0;
     bool inventoryBusy = false;
-    bool vignetteRemoved = false;
+    void (WINAPI *suppressVignette)(bool) = nullptr;
+    bool vignetteRemovedAtLaunch = false;
     std::deque<Job> jobs;
     std::array<CannonShot, Leads> cannons;
     std::vector<Vehicle> launchedVehicles;
     std::string notice;
     uint64_t noticeUntil = 0;
     int reveal = -1;
-    LocationBanner banner;
+    LocationHud location;
+    Training training;
     MoneyLimits moneyLimits;
     std::array<AccountState, Accounts> funds{};
     std::array<bool, Leads> walletRestored{};
@@ -367,8 +392,10 @@ struct Runtime {
     void tick(uint64_t milliseconds);
     void runJob();
     void meters(PlayerEffects& effects);
+    void updateWeapons(PlayerEffects& effects, CannonShot& shot, bool shooting);
     void releaseAssists(bool all = false);
     void reputation();
+    void setSkill(int who, Training::Skill skill, int step = 0);
     void setRelationship(bool level);
     void world();
     void applyTime(int minute);
@@ -381,7 +408,7 @@ struct Runtime {
     void updatePolice(PoliceAction action, int step = 0);
     void teleport(Trip kind, size_t slot = 0);
     void updateTravel(bool cancel);
-    void changeInventory(const Job& job);
+    void changeInventory(const Job& job, bool maintainParachute);
     void scanVehicles(Service request, int budget, VehicleAction shown = {});
     void vehicleService(Service request, VehicleAction shown = {});
     void maintainVehicle();
@@ -395,16 +422,18 @@ struct Runtime {
     void advanceModShop();
     void scanActors();
     void updateDonors(bool unload = false);
+    bool donorReady(Model model);
     void maintainFace(Ped ped, int who, bool primary, bool apply);
     void restoreFeatures(int who, bool unload = false);
     void restoreTone(int who);
     void maintainLook();
-    void capture(int who, Lock group);
+    void toggleLock(int who, Lock group);
     void takeOffOutfit();
+    void changeAccessory(const Job& job);
     void saveLook(int who, size_t slot);
     void loadLook(int who, size_t slot, std::span<const Lock> features);
     void selectFacialHair(BarberPart part, Key kit);
-    void bodyPreset(int who, BodyPreset preset);
+    void bodyPreset(int who, const BodyPreset& preset);
     void applyLook(int who, Lock group, bool restore = false);
     void setPart(int who, Part part, Key id);
     void adjust(int who, const Control& control, int step);

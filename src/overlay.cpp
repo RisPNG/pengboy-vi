@@ -76,13 +76,14 @@ Menu::VehiclePrompt::VehiclePrompt(VehicleAction selected) : target(selected) {
     if (target.service == Service::Unflip) caption = "FLIP UPRIGHT";
     else if (target.issues) {
         caption = target.service == Service::Unlock ? "UNLOCK & CLEAR SECURITY" : "REMOVE SECURITY";
-        for (const auto& [issue, name, prompt] : {
-            std::tuple{SecurityState::Doors, "DOORS", "UNLOCK VEHICLE"},
-            std::tuple{SecurityState::Stolen, "STOLEN", "CLEAR STOLEN STATUS"},
-            std::tuple{SecurityState::Ignition, "IGNITION", "UNLOCK IGNITION"},
-            std::tuple{SecurityState::Alarm, "ALARM", "DISABLE ALARM"},
-            std::tuple{SecurityState::Tracker, "TRACKER", "REMOVE TRACKER"}
-        }) {
+        constexpr std::tuple<SecurityState::Issue, const char*, const char*> issues[] = {
+            {SecurityState::Doors, "DOORS", "UNLOCK VEHICLE"},
+            {SecurityState::Stolen, "STOLEN", nullptr},
+            {SecurityState::Ignition, "IGNITION", "UNLOCK IGNITION"},
+            {SecurityState::Alarm, "ALARM", "DISABLE ALARM"},
+            {SecurityState::Tracker, "TRACKER", "REMOVE TRACKER"}
+        };
+        for (const auto& [issue, name, prompt] : issues) {
             if (target.issues == issue) {
                 caption = prompt;
                 break;
@@ -102,22 +103,25 @@ void Menu::drawHud() {
             vehicle = VehiclePrompt(game.vehicles.best);
     }
     const char* law = game.police.finishAt ? nullptr :
-        game.police.pursuit ? "CLEAR WANTED & HEAT" : game.police.records ? "CLEAR POLICE HEAT" : nullptr;
+        game.police.pursuit ? "CLEAR WANTED & HEAT" : game.police.records ? "CLEAR POLICE HEAT" :
+        game.police.reports ? "CLEAR CRIME REPORTS" : nullptr;
     const char* lawIcon = game.police.pursuit ? "hud/wanted" : "hud/known";
     const float left = .034f * aspect;
     const float textX = left + .071f * aspect;
-    float bottom = .785f;
-    for (const auto& [key, icon, caption, extra] : {
-        std::tuple{"F3", vehicle.icon, vehicle.caption, vehicle.details.c_str()}, std::tuple{"F4", lawIcon, law, ""}
+    constexpr float row = .039f, gap = .004f;
+    const float vehicleHeight = vehicle.details.empty() ? row : .060f;
+    const float groupHeight = (vehicle.caption ? vehicleHeight : 0.f) + (law ? row : 0.f) + (vehicle.caption && law ? gap : 0.f);
+    float bottom = (1.f + groupHeight) * .5f;
+    for (const auto& [key, icon, caption, extra, height] : {
+        std::tuple{"F3", vehicle.icon, vehicle.caption, vehicle.details.c_str(), vehicleHeight}, std::tuple{"F4", lawIcon, law, "", row}
     }) {
         if (!caption) continue;
         static const int heading = textStyleCreate(&theme::actionText);
         static const int detail = textStyleCreate(&theme::detailText);
         const float textWidth = std::max(getTextWidthFont(caption, theme::actionText.textSize, theme::actionText.font),
             *extra ? getTextWidthFont(extra, theme::detailText.textSize, theme::detailText.font) : 0.f);
-        const float height = *extra ? .060f : .039f;
         const float top = bottom - height;
-        const float middle = top + .0195f;
+        const float middle = top + row * .5f;
         drawGradient(left, top, textX - left + textWidth + .016f * aspect, height, theme::hudShade, theme::hudFade, 1, .004f, 0);
         const float keyX = left + .0205f * aspect;
         if (!drawArt(std::string("prompts/") + key, keyX, middle, .038f))
@@ -131,7 +135,7 @@ void Menu::drawHud() {
             if (id >= 0) drawTextStyled(label, textX, y, 0, 0, id);
             else drawTextFont(label, textX, y, style->textSize, style->rgba, 0, style->font);
         }
-        bottom = top - .004f;
+        bottom = top - gap;
     }
     if (!game.profile.speedometer) return;
     const auto current = PED::GET_VEHICLE_PED_IS_USING(game.player, FALSE);

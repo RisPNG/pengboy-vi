@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PengBoy VERSION 0.11.2 LANGUAGES CXX)
+project(PengBoy VERSION 0.15.0 LANGUAGES CXX)
 
 if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "Build for Windows x64 with Visual C++")
@@ -9,7 +9,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_library(trainer STATIC
-  src/catalog.cpp src/profile.cpp src/appearance.cpp src/face.cpp src/skin.cpp src/game.cpp
+  src/catalog.cpp src/profile.cpp src/appearance.cpp src/face.cpp src/skin.cpp src/game.cpp src/training.cpp
   src/vehicles.cpp src/modshop.cpp src/police.cpp src/teleport.cpp src/location.cpp src/inventory.cpp src/transactions.cpp src/menu.cpp src/input.cpp src/overlay.cpp)
 target_include_directories(trainer PUBLIC src)
 target_include_directories(trainer SYSTEM PUBLIC SDK/inc)
@@ -34,7 +34,7 @@ install(FILES README.md LICENSE DESTINATION mods/PengBoy)
 install(FILES packaging/Install-Trainer.ps1 DESTINATION .)
 install(DIRECTORY SDK src tests dev licenses DESTINATION source/PengBoy)
 install(DIRECTORY packaging/assets DESTINATION source/PengBoy/packaging FILES_MATCHING PATTERN "*.png")
-install(FILES packaging/Install-Trainer.ps1 packaging/Move-WorldSmith.ps1 packaging/catalog.py packaging/version.py DESTINATION source/PengBoy/packaging)
+install(FILES packaging/Install-Trainer.ps1 packaging/Move-WorldSmith.ps1 packaging/catalog.py packaging/body-shapes.tsv packaging/version.py DESTINATION source/PengBoy/packaging)
 install(FILES CMakeLists.txt README.md LICENSE mise.toml .gitignore .gitattributes DESTINATION source/PengBoy)
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
 set(CPACK_GENERATOR ZIP)

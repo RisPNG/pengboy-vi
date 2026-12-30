@@ -10,6 +10,7 @@ constexpr const char* clocks[] = {"Story", "Hold", "System"};
 constexpr const char* units[] = {"km/h", "mph", "Both"};
 constexpr const char* corners[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
 constexpr const char* bannerModes[] = {"Off", "On entry", "Always"};
+constexpr const char* parachuteModes[] = {"Story", "Always", "Never"};
 }
 
 std::string dollars(int64_t amount) {
@@ -32,7 +33,7 @@ std::vector<Option>& Menu::section(const std::string& parent, const std::string&
 Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
     pages["home"].title = "Story mode";
     auto& player = section("home", "player", "Player", "Manage player assists and screen effects, or recover a stuck camera.", "hud/health");
-    auto& looks = section("home", "appearance", "Appearance", "Save complete looks for Jason or Lucia. Load everything or just one feature.", "hud/appearance");
+    section("home", "appearance", "Appearance", "Save complete looks for Jason or Lucia. Load everything or just one feature.", "hud/appearance");
     auto& relationships = section("home", "stats", "Relationship & professionalism", "Hold their shared relationship and each character's professionalism.", "hud/relationship");
     auto& cars = section("home", "cars", "Vehicles", "Service your current vehicle or the closest one within 12 meters.", "hud/vehicle");
     auto& weapons = section("home", "weapons", "Weapons & inventory", "Give or remove weapons and inventory items, or choose an effect for your shots.", "hud/weapon");
@@ -46,18 +47,23 @@ Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
 
     for (const auto& setting : switches) {
         auto& menu = setting.target == Switch::Vehicle ? cars : player;
-        menu.push_back({setting.label, setting.help, [this, setting](int) {
+        const bool startupOnly = setting.target == Switch::Renderer && !game.suppressVignette;
+        const auto help = startupOnly ? "This renderer needs a restart. Use a launcher that reads the profile or adjust F10 > Picture." : setting.help;
+        menu.push_back({setting.label, help, [this, setting](int) {
             bool& enabled = game.profile.*setting.enabled;
             enabled = !enabled;
             game.dirty = true;
             if (setting.target == Switch::Renderer) {
+                if (game.suppressVignette) game.suppressVignette(enabled);
                 game.commit();
-                if (!game.dirty) game.tell(enabled == game.vignetteRemoved ? "Already using this setting." :
-                    "Saved. Restart if your launcher reads this setting. Otherwise use F10 > Picture.");
-            } else if (!game.blocked) game.tell(std::string(setting.label) + (enabled ? " on" : " off"));
-        }, [this, setting] {
+                if (game.dirty) return;
+                if (!game.suppressVignette && enabled != game.vignetteRemovedAtLaunch)
+                    return game.tell("Saved. Restart if your launcher reads this setting. Otherwise use F10 > Picture.");
+            }
+            if (!game.blocked) game.tell(std::string(setting.label) + (enabled ? " on" : " off"));
+        }, [this, setting, startupOnly] {
             const bool enabled = game.profile.*setting.enabled;
-            if (setting.target == Switch::Renderer && enabled != game.vignetteRemoved)
+            if (startupOnly && enabled != game.vignetteRemovedAtLaunch)
                 return enabled ? "On (restart)" : "Off (restart)";
             return enabled ? "On" : "Off";
         }, setting.id});
@@ -67,6 +73,33 @@ Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
         game.appearance.nextScan = 0;
         game.dirty = true;
     }, [this] { return game.profile.bothLeads ? "Both leads" : "Player only"; }, "effects.targets"});
+    player.push_back({"Parachute", "Choose Always to restock or Never to remove it on the ground. Story leaves your inventory alone. Follows the character you control.", [this](int step) {
+        auto& mode = game.profile.parachute;
+        mode = (mode + (step < 0 ? ParachuteModes - 1 : 1)) % ParachuteModes;
+        game.nextParachute = 0;
+        game.dirty = true;
+        if (!game.blocked) game.tell(std::string("Parachute / ") + parachuteModes[mode]);
+    }, [this] { return parachuteModes[game.profile.parachute]; }, "player.parachute", true});
+    section("player", "skills", "Skills", "Edit one character's training levels in the current save. Make a separate save before changing skills.");
+    for (int who = 0; who < Leads; ++who) {
+        const auto key = std::format("skills.{}", names[who]);
+        auto& skills = section("skills", key, names[who], std::format("Change {}'s skills once. Changes follow your story save.", names[who]));
+        pages.at(key).skillsFor = who;
+        for (const auto skill : {Training::Strength, Training::Cardio, Training::Focus}) {
+            const char* effect = skill == Training::Strength ? (who == Lucia ?
+                "Strength affects health and muscle. Level 5 is a special build with no extra health." :
+                "Strength affects health and muscle.") : skill == Training::Cardio ? "Cardio affects maximum stamina." : "This changes your Focus level.";
+            skills.push_back({Training::labels[skill], std::format("{} Choose a level, then select to apply. Progress within this skill resets.", effect),
+                [this, who, skill](int step) { game.setSkill(who, skill, step); }, [this, who, skill] {
+                    const auto& state = game.training;
+                    if (state.who != who || !state.source.map) return std::string(state.next > game.now ? "Unavailable" : "Reading");
+                    const int level = state.level[skill], target = state.target[skill];
+                    return level == target ? std::format("Level {}", level) : std::format("{} > {}", level, target);
+                }, {}, true});
+        }
+        skills.push_back({"Max all skills", std::format("Raise {}'s regular skills to level {}. Leave higher levels and other characters alone.", names[who], Training::regularMax),
+            [this, who](int) { game.setSkill(who, Training::All); }, [who] { return names[who]; }, {}, false, 0, true});
+    }
     auto& police = section("player", "police", "Wanted level", "Choose a level, hold it or clear the police search and heat.");
     player.back().value = [this] {
         if (game.profile.wantedLock == Soft && !game.storyIdle) return std::string("Soft paused");
@@ -82,7 +115,7 @@ Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
     police.push_back({"Lock wanted level", "Soft pauses for missions. Hard holds during missions and may block objectives. At zero, prevent new stars.", [this](int step) {
         game.updatePolice(PoliceAction::Lock, step);
     }, [this] { return game.profile.wantedLock == Soft && !game.storyIdle ? "Soft paused" : wantedLocks[game.profile.wantedLock]; }, "wanted.lock", true});
-    police.push_back({"Clear wanted & heat", "Release the lock and clear the pursuit, search, police heat and recognition records. Same as F4.", [this](int) {
+    police.push_back({"Clear wanted & heat", "Release the lock and clear pursuits, witness reports and police identification for both leads. Same as F4.", [this](int) {
         game.updatePolice(PoliceAction::Clear);
     }, [this] { return game.police.finishAt ? "Clearing" : ""; }, "wanted.clear"});
     auto& recovery = player.emplace_back(Option{"Recover camera", "After a scene, release a stuck camera and return to gameplay. Use only in free roam.", [this](int) {
@@ -100,11 +133,6 @@ Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
         game.dirty = true;
     }, [this] { return corners[game.profile.speedCorner]; }, {}, true});
     for (int who = 0; who < Leads; ++who) appearancePages(who);
-    looks.push_back({"Capture current look", "Update the active working look from the character. Locks and whole-look slots stay unchanged.", [this](int) {
-        if (!game.ready || game.saving) return game.tell("Wait for free roam.");
-        for (const auto part : lookParts)
-            if (part != FacialHairLock || game.lead == Jason) game.capture(game.lead, part);
-    }, {}, "look.capture", false, 0, true});
 
     relationships.push_back({"Hold relationship", "Restores the chosen points and level within the current story limit.", [this](int) {
         game.profile.relationship = !game.profile.relationship;
@@ -174,22 +202,22 @@ Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
     inventoryPages();
     auto& bullets = section("weapons", "fun", "Fun bullets", "Your shots use the crosshair. Your partner uses their combat target when Both leads is selected.");
     for (int mode = 0; mode < Effects; ++mode) {
-        constexpr const char* tips[] = {"Turn off shot effects.", "Ignite the hit with a Molotov. Even 1x can set vehicles on fire.", "Trigger an explosion.", "Release a burst of water.", "Trigger a firework.", "Call in a cluster of explosions.", "Remove the targeted ambient pedestrian. Named mission characters are excluded.", "Launch a random vehicle toward the crosshair. Each round in a group gets a different model, including boats, aircraft and trains."};
+        constexpr const char* tips[] = {"Multiply regular rounds without an impact effect. Choose 1x for ordinary fire.", "Ignite the hit with a Molotov. Even 1x can set vehicles on fire.", "Trigger an explosion.", "Release a burst of water.", "Trigger a firework.", "Call in a cluster of explosions.", "Remove the targeted ambient pedestrian. Named mission characters are excluded.", "Launch a random vehicle toward the crosshair. Each round in a group gets a different model, including boats, aircraft and trains."};
         bullets.push_back({bulletModes[mode], tips[mode], [this, mode](int) {
             game.profile.effect = game.profile.effect == mode ? Normal : mode;
             game.dirty = true;
             if (!game.blocked) game.tell(std::string("Shots / ") + bulletModes[game.profile.effect]);
         }, [this, mode] { return game.profile.effect == mode ? "Selected" : ""; }, std::format("bullets.{}", mode)});
     }
-    bullets.push_back({"Multiplier", "2x adds one round and triggers two effects together. Normal stays unchanged.", [this](int step) {
+    bullets.push_back({"Multiplier", "2x adds one round to your shot. Special effects also repeat. Normal 1x disables both.", [this](int step) {
         game.profile.bulletMultiplier = std::clamp(game.profile.bulletMultiplier + (step < 0 ? -1 : 1), 1, Profile::maxMultiplier);
         game.dirty = true;
     }, [this] { return std::format("{}x", game.profile.bulletMultiplier); }, {}, true});
-    weapons.push_back({"Time between effects", "Space out triggering shots. Repeats fire together. Vehicle cannon waits at least 1.2 seconds between groups.", [this](int step) {
+    weapons.push_back({"Time between effects", "Space out special effects. Normal follows your fire rate. Vehicle cannon waits at least 1.2 seconds between groups.", [this](int step) {
         game.profile.delay = std::clamp(game.profile.delay + (step < 0 ? -50 : 50), 100, 2000);
         game.dirty = true;
     }, [this] { return std::format("{} ms", game.profile.delay); }, {}, true});
-    weapons.push_back({"Minimum range", "Skip nearby impacts. Vehicle cannon fires at any range.", [this](int step) {
+    weapons.push_back({"Minimum range", "Skip nearby effects. Normal and Vehicle cannon work at any range.", [this](int step) {
         game.profile.distance = std::clamp(game.profile.distance + (step < 0 ? -1 : 1), 3, 100);
         game.dirty = true;
     }, [this] { return std::format("{} m", game.profile.distance); }, {}, true});
@@ -287,11 +315,18 @@ Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
 
     for (auto collection : {WardrobeAction::Clothes, WardrobeAction::Salon, WardrobeAction::All}) {
         const char* caption = collection == WardrobeAction::All ? "Unlock wardrobe & salon" : collection == WardrobeAction::Salon ? "Unlock salon styles" : "Unlock clothing";
-        discovery.push_back({caption, "Active character only. Finish story shopping tutorials first. This can affect progress and saves.", [this, collection](int) {
+        const char* help = collection == WardrobeAction::Salon ? "Active character only. Finish shopping tutorials first. This can affect story progress and saves." :
+            "Adds items for the active character. Find hats and glasses under Found accessories. Finish shopping tutorials first and back up your save.";
+        discovery.push_back({caption, help, [this, collection](int) {
             game.startWardrobe(collection);
         }, [this] { return game.lead < 0 ? "Waiting" : names[game.lead]; }, {}, false, 0, true});
     }
-    discovery.push_back({"Take off current outfit", "Release this character's clothing lock and take off the outfit. Keeps ownership and base layers.", [this](int) {
+    auto& found = section("discovery", "found", "Found accessories", "All styles are available here, even when your in-game Found slots are full. Equip a piece and save it with a look.");
+    for (const auto* name : names) {
+        auto& page = found.emplace_back(Option{name, "Choose found headwear or eyewear for this character.", {}});
+        page.destination = std::format("{}.{}.found", name, locks[ClothingLock]);
+    }
+    discovery.push_back({"Take off current outfit", "Keep base layers and ownership. If clothing is locked, the lock follows this change.", [this](int) {
         game.enqueue(JobType::TakeOffOutfit, 0);
     }, [this] { return game.lead < 0 ? "Waiting" : names[game.lead]; }, "outfit.off"});
     discovery.push_back({"Remove unworn clothing", "Remove only unworn items from this character's wardrobe. Make a manual save first.", [this](int) {
@@ -308,13 +343,18 @@ Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
         const auto count = job.removals.empty() ? job.items.size() : job.removals.size();
         return job.running && count ? std::format("{} / {}", job.cursor, count) : job.result;
     }});
-    discovery.push_back({"Location banner", "On entry shows the district logo briefly. Always keeps the logo at the top and the name above the minimap.", [this](int step) {
-        auto& mode = game.profile.locationBanner;
-        mode = game.banner.unavailable ? OriginalBanners : (mode + (step < 0 ? LocationModes - 1 : 1)) % LocationModes;
-        game.banner.reset();
-        game.dirty = true;
-        if (!game.blocked) game.tell(std::string("Location banner / ") + bannerModes[mode]);
-    }, [this] { return game.banner.unavailable ? "Unavailable" : bannerModes[game.profile.locationBanner]; }, "location.banner", true});
+    for (auto [part, field, label, hint, id] : {
+        std::tuple{LocationPart::Banner, &Profile::locationBanner, "Location banner", "The large district graphic at the top. On entry shows it on return. Always keeps it visible between other banners.", "location.banner"},
+        std::tuple{LocationPart::Name, &Profile::locationName, "Minimap location name", "The local name above the minimap. On entry shows it briefly each time you enter an area. Always keeps it visible.", "location.name"}
+    }) {
+        discovery.push_back({label, hint, [this, part, field, label](int step) {
+            auto& mode = game.profile.*field;
+            mode = game.location.unavailable ? OriginalBanners : (mode + (step < 0 ? LocationModes - 1 : 1)) % LocationModes;
+            game.location.reset(part);
+            game.dirty = true;
+            if (!game.blocked) game.tell(std::format("{} / {}", label, bannerModes[mode]));
+        }, [this, field] { return game.location.unavailable ? "Unavailable" : bannerModes[game.profile.*field]; }, id, true});
+    }
     discovery.push_back({"Reveal map", "Sweep the pause map in small steps. Revealed areas may stay discovered on save.", [this](int) {
         if (!game.ready || game.saving) return game.tell("Wait until the character is ready.");
         if (game.reveal < 0) game.reveal = 0;
@@ -351,44 +391,49 @@ void Menu::appearancePages(int who) {
     for (const auto group : lookParts) {
         if (group == FacialHairLock && who != Jason) continue;
         const auto key = lead + "." + locks[group];
-        auto& settings = section(lead, key, group == ToneLock ? "Skin tone" : locks[group], "Save, apply, lock or restore this part of the look.");
+        auto& settings = section(lead, key, group == ToneLock ? "Skin tone" : locks[group], "Follow the current look or lock this feature. Changes here update the lock.");
         page.back().value = [this, who, group] {
             return game.profile.looks[who].hold[group] ? "Locked" : "";
         };
         settings.push_back({group == ClothingLock ? "Lock clothing" : group == FacialHairLock ? "Lock facial hair" : "Lock " + std::string(locks[group]),
-            group == ClothingLock ? "Keep the entire outfit, including accessories. First use captures what you wear. Save current replaces it." :
-            group == FacialHairLock ? "Keep Jason's facial hair across swaps and reloads. First use saves his current style and color." :
-            "Keep just this part across swaps and reloads. Choose a style or capture the current value first.", [this, who, group](int) {
-            auto& look = game.profile.looks[who];
-            if (look.hold[group]) {
-                look.hold[group] = false;
-                game.appearance.requested[who][group] = false;
-                game.appearance.restoring[who][group] = false;
-                game.appearance.feedback[who][group] = "Released";
-            } else {
-                if (group == ClothingLock && look.clothing.empty()) {
-                    game.capture(who, group);
-                    if (look.clothing.empty()) return;
+            "Lock what you have now. Changes and loaded looks in Peng Boy replace the locked value. Turn off to follow the game.",
+            [this, who, group](int) { game.toggleLock(who, group); }, [this, who, group] {
+                const auto& look = game.profile.looks[who];
+                if (group == HairLock && look.hold[group] && !look.parts[Hair].item && !look.parts[Dye].item) return "Learning";
+                return look.hold[group] ? "On" : "Off";
+            }, key + ".lock"});
+        if (group == ClothingLock) {
+            const auto library = key + ".found";
+            auto& found = section(key, library, "Found accessories", "Wear one piece at a time. Leave your in-game Found slots as they are.");
+            pages.at(library).searchChildren = true;
+            for (const auto slot : {AccessorySlot::Headwear, AccessorySlot::Eyewear}) {
+                const bool hats = slot == AccessorySlot::Headwear;
+                const auto job = hats ? JobType::Headwear : JobType::Eyewear;
+                const auto id = library + (hats ? ".head" : ".eyes");
+                auto& choices = section(library, id, hats ? "Found headwear" : "Found eyewear",
+                    hats ? "Try hats, caps and helmets. Ctrl+F searches names." : "Try glasses, shades and goggles. Ctrl+F searches names.");
+                choices.push_back({hats ? "Take off headwear" : "Take off eyewear", "Leave the rest of the outfit in place.", [this, who, job](int) {
+                    if (game.lead != who) return game.tell(std::format("Switch to {} first.", names[who]));
+                    game.enqueue(job, 0);
+                }, {}, id + ".off"});
+                for (size_t i = 0; i < catalog::accessories.size(); ++i) {
+                    const auto& item = catalog::accessories[i];
+                    if (item.lead != who || item.slot != slot) continue;
+                    choices.push_back({item.name, std::format("{}  /  {:08X}  /  {:08X}. Wear this piece. Save a look to keep it.", lead, item.item, item.pack),
+                        [this, who, job, i](int) {
+                            if (game.lead != who) return game.tell(std::format("Switch to {} first.", names[who]));
+                            game.enqueue(job, i + 1);
+                        }, [this, who, &item] {
+                            const auto& outfit = game.appearance.live[who].clothing;
+                            return std::ranges::any_of(outfit, [&](const WornGarment& worn) {
+                                return worn.key.pack == item.pack && std::ranges::find(item.variants, worn.key.item) != item.variants.end();
+                            }) ? "Wearing" : "";
+                        }, std::format("{}.{:08x}.{:08x}", id, item.item, item.pack)});
                 }
-                if (group == FacialHairLock && (!look.facialHair[Beard] || !look.facialHair[BeardColor])) {
-                    auto selected = look.facialHair;
-                    game.capture(who, group);
-                    if (!look.facialHair[Beard] || !look.facialHair[BeardColor]) return;
-                    for (int j = 0; j < BarberParts; ++j)
-                        if (selected[j]) look.facialHair[j] = std::move(selected[j]);
-                }
-                game.applyLook(who, group);
-                if (!game.appearance.requested[who][group]) return;
-                look.hold[group] = true;
+                const auto count = choices.size() - 1;
+                found.back().value = [count] { return std::to_string(count); };
             }
-            game.dirty = true;
-            if (!game.blocked) game.tell(std::format("{} / {} {}", names[who], locks[group], look.hold[group] ? "locked" : "released"));
-        }, [this, who, group] {
-            const auto& look = game.profile.looks[who];
-            if (group == HairLock && look.hold[group] && !look.parts[Hair].item && !look.parts[Dye].item) return "Learning";
-            return look.hold[group] ? "On" : "Off";
-        }, key + ".lock"});
-        if (group == FaceLock) {
+        } else if (group == FaceLock) {
             auto& features = section(key, key + ".features", "Face features", "Keep your head and skin. Blend compatible facial features from one close-up model.");
             settings.push_back({"Feature strength", "How far to blend the selected face. Lower this if you notice a seam or expression changes.", [this, who](int step) {
                 auto& look = game.profile.looks[who];
@@ -452,15 +497,11 @@ void Menu::appearancePages(int who) {
         } else if (group == ToneLock) {
             settings.push_back({"Lighten / darken", "Positive lightens skin. Negative darkens it. Select for the natural shade. Leave hair dye unchanged.", [this, who](int step) {
                 auto& look = game.profile.looks[who];
-                look.shade = step ? std::clamp(look.shade + step * 5, -100, 100) : 0;
-                look.parts[ToneSlot] = {};
+                const int shade = step ? std::clamp(look.shade + step * 5, -100, 100) : 0;
+                if (!shade) return game.applyLook(who, ToneLock, true);
+                look.shade = shade;
                 game.dirty = true;
-                if (look.shade) game.applyLook(who, ToneLock);
-                else {
-                    look.hold[ToneLock] = false;
-                    game.appearance.requested[who][ToneLock] = false;
-                    game.restoreTone(who);
-                }
+                game.applyLook(who, ToneLock);
             }, [this, who] { return std::format("{:+}%", game.profile.looks[who].shade); }, {}, true});
             auto& tones = section(key, key + ".tones", "Choose skin tone", "The color chips are approximate. Lighting and the chosen face affect the result.");
             int n = 0;
@@ -471,29 +512,42 @@ void Menu::appearancePages(int who) {
                 std::format("{}.item.{:08x}", key, tone.item), false, tone.swatch});
             }
         } else if (group == BodyLock) {
-            auto& shapes = section(key, key + ".shape", "Body controls", "Adjust any available control. A lock holds only saved values. Capture first for a complete snapshot.");
-            for (const auto type : {Muscle, BodyFat}) {
-                const auto id = key + (type == Muscle ? ".muscle" : ".fat");
-                auto& choices = section(key, id, type == Muscle ? "Muscle presets" : "Body fat presets",
-                    "Choose a starting point relative to the original body. Fine-tune it in Body controls.");
-                for (const auto preset : catalog::presets) {
-                    if (preset.type != type) continue;
-                    choices.push_back({preset.name, lead + (type == Muscle ?
-                        "  /  Change muscle together. Keep fat and proportions." : "  /  Change body fat by region. Keep muscle and proportions."),
-                        [this, who, preset](int) { game.bodyPreset(who, preset); }, [this, who, preset] {
-                            const auto& base = game.appearance.original[who];
-                            const auto& shape = game.profile.looks[who].shape;
-                            bool matched = false;
-                            for (const auto& control : catalog::controls) {
-                                const auto value = base.presetValue(preset, control);
-                                if (!value) continue;
-                                const auto it = shape.find(control.more);
-                                if (it == shape.end() || it->second != *value) return "";
-                                matched = true;
-                            }
-                            return matched ? "Selected" : "";
-                        }, id + "." + std::to_string(preset.amount)});
+            auto& shapes = section(key, key + ".shape", "Body controls", "Adjust any available control. Lock Body keeps every current slider. Adjustments update the lock.");
+            const auto characterPage = key + ".characters";
+            section(key, characterPage, "Character presets", "Copy body measurements and keep your clothes and Player size. Ctrl+F searches every group.");
+            pages.at(characterPage).searchChildren = true;
+            for (const auto& preset : catalog::presets) {
+                std::string pageId, action, hint;
+                if (const auto* body = std::get_if<CharacterBody>(&preset.source)) {
+                    pageId = characterPage + "/" + body->group;
+                    if (!pages.contains(pageId)) section(characterPage, pageId, body->group, "Choose a character or press Ctrl+F to search by name.");
+                    action = std::format("{}.{:016x}", characterPage, body->model);
+                    const auto count = std::ranges::count_if(body->values, [](auto value) { return value.has_value(); });
+                    hint = std::format("{}  /  {}. Copy matching controls from {} measurements. Keep clothes and Player size.", lead, body->group, count);
+                } else {
+                    const auto change = std::get<BodyAdjustment>(preset.source);
+                    const bool muscle = change.type == Muscle;
+                    pageId = key + (muscle ? ".muscle" : ".fat");
+                    if (!pages.contains(pageId)) section(key, pageId, muscle ? "Muscle presets" : "Body fat presets",
+                        "Choose a starting point relative to the original body. Fine-tune it in Body controls.");
+                    action = pageId + "." + std::to_string(change.amount);
+                    hint = lead + (muscle ? "  /  Change muscle together. Keep fat and proportions." : "  /  Change body fat by region. Keep muscle and proportions.");
                 }
+                pages.at(pageId).items.push_back({preset.name, std::move(hint),
+                    [this, who, &preset](int) { game.bodyPreset(who, preset); }, [this, who, &preset] {
+                        const auto& base = game.appearance.original[who];
+                        const auto& shape = game.profile.looks[who].shape;
+                        bool matched = false;
+                        for (size_t i = 0; i < catalog::controls.size(); ++i) {
+                            const auto value = base.presetValue(preset, i);
+                            if (!value) continue;
+                            const auto it = shape.find(catalog::controls[i].more);
+                            if (it == shape.end() || it->second != *value) return "";
+                            matched = true;
+                        }
+                        if (!matched) return "";
+                        return std::holds_alternative<CharacterBody>(preset.source) ? "Matches" : "Selected";
+                    }, std::move(action)});
             }
             settings.push_back({"Player size", "Change height and width together. Select for natural size. Capped at 125% of a standard body.",
                 [this, who](int step) {
@@ -526,13 +580,11 @@ void Menu::appearancePages(int who) {
                 }, {}, true});
             }
         }
-        settings.push_back({"Save current", "Replace your saved choice with what the active character is wearing now.", [this, who, group](int) {
-            game.capture(who, group);
-        }, {}, {}, false, 0, true});
-        settings.push_back({"Reapply saved", "Apply this selection to the playable character without changing the lock.", [this, who, group](int) {
-            game.applyLook(who, group);
-        }, [this, who, group] { return game.appearance.feedback[who][group]; }, key + ".apply"});
-        settings.push_back({"Restore original", "Release this lock and restore the first value seen this session. Your saved choice stays available.", [this, who, group](int) {
+        settings.push_back({"Status", "Current state of this feature. Choose a style again to retry it.", {}, [this, who, group] {
+            const auto& note = game.appearance.feedback[who][group];
+            return note.empty() ? std::string("Current") : note;
+        }});
+        settings.push_back({"Restore original", "Restore the first value seen this session. If locked, keep that original value.", [this, who, group](int) {
             game.applyLook(who, group, true);
         }, {}, key + ".restore"});
     }
@@ -548,9 +600,9 @@ void Menu::appearancePages(int who) {
         auto& slot = section(library, key, std::format("Slot {}", i + 1), "Save " + lead + "'s appearance, load selected parts or manage the slot.");
         auto& saved = game.profile.savedLooks[who][i];
         slotsPage.back().value = [&saved] { return saved ? saved->name : std::string("Empty"); };
-        slot.push_back({"Save current appearance", "Save " + lead + "'s look, outfit, accessories and locks. Replaces only this slot.",
+        slot.push_back({"Save to slot", "Save " + lead + "'s appearance, outfit and accessories. Lock settings stay independent.",
             [this, who, i](int) { game.saveLook(who, i); }, slotsPage.back().value, {}, false, 0, true});
-        slot.push_back({"Load look + clothing", "Restore the complete appearance, including accessories and saved locks.",
+        slot.push_back({"Load look + clothing", "Restore the entire appearance and outfit. Keep your current locks.",
             [this, who, i](int) { game.loadLook(who, i, completeLook); }, [&saved] {
                 return saved && saved->look.clothing.empty() ? "Look only" : "";
             }, key + ".all"});
@@ -559,8 +611,8 @@ void Menu::appearancePages(int who) {
         for (const auto group : lookParts) {
             if (group == FacialHairLock && who != Jason) continue;
             const std::string title = group == ToneLock ? "Skin tone" : locks[group];
-            slot.push_back({title + " only", group == ClothingLock ? "Restore the outfit and its lock, including hats, glasses, bandanas and jewelry." :
-                "Restore only this feature and its saved lock. Leave everything else unchanged.",
+            slot.push_back({title + " only", group == ClothingLock ? "Load clothing and accessories. Keep your current locks." :
+                "Change only this feature. Its lock stays on if enabled.",
                 [this, who, i, group](int) { game.loadLook(who, i, std::span(&group, 1)); }, {}, key + "." + locks[group]});
         }
         slot.push_back({"Rename slot", "Give this look a name. Use Ctrl+F in Saved looks to find it.", [this, &saved](int) {
@@ -647,7 +699,7 @@ void Menu::teleportPages() {
         slot.push_back({"Teleport here", "Go to the saved coordinates and face the saved direction.", [this, i](int) {
             game.teleport(Trip::Saved, i);
         }, places.back().value, std::format("travel.slot.{}", i + 1)});
-        slot.push_back({"Save current location", "Save your current position and heading in this slot. This replaces any previous location here.", [this, i](int) {
+        slot.push_back({"Save location", "Save your current position and heading in this slot. This replaces any previous location here.", [this, i](int) {
             game.teleport(Trip::Save, i);
         }, {}, {}, false, 0, true});
         slot.push_back({"Rename location", "Enter a new name. The coordinates will stay the same.", [this, i](int) {

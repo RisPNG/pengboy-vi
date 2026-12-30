@@ -11,6 +11,82 @@ namespace victory {
 namespace {
 constexpr Lock owner[] = {FaceLock, ToneLock, HairLock, HairLock};
 
+bool streamAccessory(Ped ped, const Piece& piece) {
+    constexpr GameCode modelInfo{0x000bf810, {0x56, 0x57, 0x55, 0x53, 0x48, 0x85, 0xc9, 0x74, 0x4b, 0x44, 0x8b, 0x15}};
+    constexpr GameCode lookup{0x05b56080, {0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28, 0x48, 0x89, 0xce, 0xc7}};
+    constexpr GameCode request{0x007a0e80, {0x56, 0x57, 0x48, 0x83, 0xec, 0x78, 0x4c, 0x89, 0xc8, 0x4c, 0x8b, 0x8c}};
+    constexpr GameCode build{0x01a67930, {0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28, 0x44, 0x89, 0xc0, 0x44}};
+    constexpr GameCode resident{0x019e4dd0, {0x56, 0x57, 0x48, 0x83, 0xec, 0x28, 0x48, 0x89, 0xce, 0x48, 0x8d, 0x7c}};
+    constexpr GameCode signatures[]{modelInfo, lookup, request, build, resident};
+    const auto image = gameImage(signatures);
+    if (!image) return true;
+
+    using ModelInfo = uint64_t(__fastcall*)(Model, uint32_t*, uint8_t);
+    using OutfitKey = void*(__fastcall*)(void*, uint32_t, uint32_t);
+    using ItemKey = void*(__fastcall*)(void*, Key, uint32_t, Key);
+    using Request = void*(__fastcall*)(void*, const void*, uint32_t, const float*, void*, void*);
+    using Resident = bool(__fastcall*)(const void*);
+    const auto ask = [image, request](const void* key) {
+        alignas(16) Key result[4]{};
+        alignas(16) float location[4]{};
+        alignas(16) uint64_t callbacks[8]{};
+        reinterpret_cast<Request>(image + request.rva)(result, key, 0, location, callbacks, callbacks + 4);
+        return std::memcmp(result, key, sizeof(Piece)) == 0;
+    };
+    const auto body = CharacterModel::current(ped);
+    uintptr_t model = 0;
+    Key sex = 0;
+    if (!body.entity || !memRead(reinterpret_cast<const void*>(body.entity + 0x20), &model, sizeof model) ||
+        !model || !memRead(reinterpret_cast<const void*>(model + 0x264), &sex, sizeof sex)) return false;
+    const uint32_t gender = sex && sex != 0xf6a70676 ? 1 : 0;
+    const auto itemKey = reinterpret_cast<ItemKey>(image + build.rva);
+    alignas(16) Key known[4]{};
+    itemKey(known, piece.item, gender, 0);
+    if (known[0] != piece.item) {
+        for (const auto& kit : std::ranges::equal_range(catalog::accessoryKits, piece.item, {}, &AccessoryKit::item)) {
+            uint32_t index = 0x3fffff;
+            if (!reinterpret_cast<ModelInfo>(image + modelInfo.rva)(kit.model, &index, 1)) continue;
+            index &= 0x3fffff;
+            if (index == 0x3fffff) continue;
+            alignas(16) Key outfit[4]{};
+            reinterpret_cast<OutfitKey>(image + lookup.rva)(outfit, index, 0);
+            if (!outfit[0]) continue;
+            for (int attempt = 0; attempt < 60; ++attempt) {
+                if (attempt % 10 == 0 && !ask(outfit)) break;
+                scriptWait(100);
+                if (!ENTITY::DOES_ENTITY_EXIST(ped)) return false;
+                itemKey(known, piece.item, gender, 0);
+                if (known[0] == piece.item) break;
+            }
+            if (known[0] == piece.item) break;
+        }
+        if (known[0] != piece.item) return false;
+    }
+    alignas(16) Key asset[4]{piece.item, piece.pack, piece.fit, 0};
+    const auto loaded = reinterpret_cast<Resident>(image + resident.rva);
+    for (int attempt = 0; !loaded(asset); ++attempt) {
+        if (attempt == 50 || (attempt % 10 == 0 && !ask(asset))) return false;
+        scriptWait(80);
+        if (!ENTITY::DOES_ENTITY_EXIST(ped)) return false;
+    }
+    return true;
+}
+
+bool equipPiece(Ped ped, const Piece& piece, const Observation& outfit) {
+    const auto prior = std::ranges::find_if(outfit.clothing, [&](const WornGarment& worn) {
+        return worn.key.item == piece.item && worn.key.pack != piece.pack;
+    });
+    const auto old = prior == outfit.clothing.end() ? Piece{} : prior->key;
+    if (old.item && !pedWornRemove(ped, old.item)) return false;
+    const auto bytes = std::bit_cast<std::array<uint8_t, 12>>(piece);
+    if (pedWornEquip(ped, bytes.data())) return true;
+    if (old.item && ENTITY::DOES_ENTITY_EXIST(ped)) {
+        const auto restore = std::bit_cast<std::array<uint8_t, 12>>(old);
+        pedWornEquip(ped, restore.data());
+    }
+    return false;
+}
+
 bool readAppearance(Ped ped, Observation& out, bool body) {
     VhWornKey worn[192]{};
     const int count = pedWornKeys(ped, worn, 192);
@@ -117,45 +193,75 @@ bool PlayerSize::apply(const CharacterModel& model, int percent) {
     return complete;
 }
 
+bool AppearanceState::readFeature(Look& target, int who, Lock group, Source source) const {
+    const auto& current = source == Original ? original[who] : live[who];
+    const bool selected = source == Selection;
+    if (group == ClothingLock) {
+        if (selected && !target.clothing.empty()) return true;
+        if ((source != Original && !current.clothingReady) || current.clothing.empty()) return false;
+        target.clothing = current.clothing;
+    } else if (group == BodyLock) {
+        if (current.shape.empty() || std::ranges::any_of(original[who].shape, [&](const auto& control) {
+            return !current.shape.contains(control.first);
+        })) return false;
+        if (selected) target.shape.insert(current.shape.begin(), current.shape.end());
+        else target.shape = current.shape;
+    } else if (group == FacialHairLock) {
+        if (who != Jason || !current.facialHair[Beard] || !current.facialHair[BeardColor]) return false;
+        for (int i = 0; i < BarberParts; ++i) {
+            auto& choice = target.facialHair[i];
+            const auto& actual = current.facialHair[i];
+            if (!choice || (!selected && !std::ranges::is_permutation(choice->pieces, actual->pieces))) choice = actual;
+        }
+    } else if (group == HairLock) {
+        const auto hair = selected && target.parts[Hair].item ? target.parts[Hair] : current.parts[Hair];
+        const auto dye = selected && (target.undyed || target.parts[Dye].item) ? target.parts[Dye] : current.parts[Dye];
+        if (!hair.item || !hair.fit || (dye.item && !dye.fit) ||
+            (!selected && (current.worn[Hair].size() > 1 || current.worn[Dye].size() > 1))) return false;
+        target.parts[Hair] = hair;
+        target.parts[Dye] = dye;
+        target.undyed = !dye.item;
+    } else if (group == FaceLock) {
+        auto head = selected && target.parts[Head].item ? target.parts[Head] : current.parts[Head];
+        if (head.item == leadHeads[who] && !head.fit) head = {head.item, 0x44e21c90, 0xff0f0401};
+        if (!head.item || !head.fit || (!selected && current.worn[Head].size() > 1)) return false;
+        target.parts[Head] = head;
+        if (selected) return !target.donor || head.item == leadHeads[who];
+        target.donor = 0;
+        if (source == Live && head.item == leadHeads[who]) {
+            for (const auto& portrait : faces[who].targets) {
+                if (portrait.actor != current.actor || !portrait.holds(portrait.applied)) continue;
+                target.donor = portrait.source;
+                target.strength = portrait.strength;
+                break;
+            }
+        }
+    } else if (group == ToneLock) {
+        if (selected && (target.shade || target.parts[ToneSlot].item)) return true;
+        const auto actor = std::ranges::find(actors, current.actor, &PendingLook::actor);
+        const int shade = source == Live && actor != actors.end() ? actor->shade : 0;
+        const auto tone = current.parts[ToneSlot];
+        if (current.worn[ToneSlot].size() > 1 || (tone.item && !tone.fit && !shade)) return false;
+        target.shade = shade;
+        target.parts[ToneSlot] = tone.fit ? tone : Piece{};
+    }
+    return true;
+}
+
 void Runtime::saveLook(int who, size_t slot) {
     if (!ready || lead != who || saving || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS())
         return tell(std::format("Switch to {} in free roam to save this look.", names[who]));
     auto& live = appearance.live[who];
-    if (!readAppearance(player, live, true) || live.shape.empty() ||
-        std::ranges::any_of(appearance.original[who].shape, [&](const auto& part) { return !live.shape.contains(part.first); }))
-        return tell("Wait for the body to load. Your slot is unchanged.");
-    auto saved = profile.looks[who];
-    for (int p = 0; p < Parts; ++p) {
-        const auto group = owner[p];
-        const bool selected = saved.hold[group] || appearance.requested[who][group];
-        if (selected && (saved.parts[p].item || (p == Dye && saved.undyed))) continue;
-        if (p == Head && live.parts[p].item == leadHeads[who] && !live.parts[p].fit) {
-            saved.parts[p] = {leadHeads[who], 0x44e21c90, who == Jason ? 0xff0f0411U : 0xff0f0401U};
-            continue;
-        }
-        if (p == ToneSlot && !live.parts[p].fit && saved.shade) continue;
-        if (live.worn[p].size() > 1 || (live.parts[p].item && !live.parts[p].fit && !saved.parts[p].item))
-            return tell(std::format("Wait for {} to finish loading. Your slot is unchanged.", slots[p]));
-        if (live.parts[p].fit || !live.parts[p].item) saved.parts[p] = live.parts[p];
-    }
-    if (saved.donor && saved.parts[Head].item != leadHeads[who])
-        return tell("Wait for the original head before saving face features. Your slot is unchanged.");
-    if (!saved.parts[Head].item || !saved.parts[Hair].item)
-        return tell("Wait for the face and hair to load. Your slot is unchanged.");
-    saved.undyed = !saved.parts[Dye].item;
-    if (!saved.hold[BodyLock] && !appearance.requested[who][BodyLock]) saved.shape = live.shape;
-    else saved.shape.insert(live.shape.begin(), live.shape.end());
-    if (who == Jason) for (int j = 0; j < BarberParts; ++j) {
-        const auto& current = live.facialHair[j];
-        if (!current) return tell("Wait for facial hair to load. Your slot is unchanged.");
-        auto& selected = saved.facialHair[j];
-        if (selected && (saved.hold[FacialHairLock] || appearance.requested[who][FacialHairLock] ||
-            std::ranges::is_permutation(selected->pieces, current->pieces))) continue;
-        selected = current;
-    }
-    if (!live.clothingReady || live.clothing.empty())
+    if (!readAppearance(player, live, true) || !live.clothingReady || live.clothing.empty())
         return tell("Outfit incomplete. Wait for clothing to load. Your slot is unchanged.");
-    saved.clothing = live.clothing;
+    const auto& look = profile.looks[who];
+    Look saved = look;
+    for (auto group : lookParts) {
+        if (group == FacialHairLock && who != Jason) continue;
+        const bool selected = look.hold[group] || appearance.requested[who][group];
+        if (!appearance.readFeature(saved, who, group, selected ? AppearanceState::Selection : AppearanceState::Live))
+            return tell(std::format("Wait for {} to load. Your slot is unchanged.", locks[group]));
+    }
     auto& entry = profile.savedLooks[who][slot];
     if (!entry) entry.emplace().name = std::format("Look {}", slot + 1);
     entry->look = std::move(saved);
@@ -196,8 +302,7 @@ void Runtime::loadLook(int who, size_t slot, std::span<const Lock> features) {
         }
         for (int p = 0; p < Parts; ++p)
             if (owner[p] == group) look.parts[p] = saved.parts[p];
-        look.hold[group] = saved.hold[group];
-        appearance.requested[who][group] = appearance.restoring[who][group] = false;
+        appearance.requested[who][group] = false;
         if (group == ToneLock && !look.shade && !look.parts[ToneSlot].item) {
             if (appearance.original[who].parts[ToneSlot].item) applyLook(who, group, true);
             continue;
@@ -210,30 +315,90 @@ void Runtime::loadLook(int who, size_t slot, std::span<const Lock> features) {
         who == lead ? "Applying as assets load." : "Switch to this character to finish applying."));
 }
 
-std::optional<int> Observation::presetValue(BodyPreset preset, const Control& control) const {
-    if (control.type != preset.type) return {};
+std::optional<int> Observation::presetValue(const BodyPreset& preset, size_t index) const {
+    const auto& control = catalog::controls[index];
     const auto it = shape.find(control.more);
     if (it == shape.end()) return {};
     const bool paired = control.less && std::ranges::find(unpaired, control.more) == unpaired.end();
+    if (const auto* body = std::get_if<CharacterBody>(&preset.source)) {
+        const auto value = body->values[index];
+        if (!value || (!paired && *value < 0)) return {};
+        return *value;
+    }
+    const auto adjustment = std::get<BodyAdjustment>(preset.source);
+    if (control.type != adjustment.type) return {};
     const int low = !paired || (control.type == Muscle && it->second >= 0) ? 0 : -3000;
-    const int offset = static_cast<int>(std::round(preset.amount * control.share / 100.));
+    const int offset = static_cast<int>(std::round(adjustment.amount * control.share / 100.));
     return std::clamp(it->second + offset, low, 3000);
 }
 
-void Runtime::bodyPreset(int who, BodyPreset preset) {
+void Runtime::bodyPreset(int who, const BodyPreset& preset) {
     const auto& base = appearance.original[who];
     auto& shape = profile.looks[who].shape;
     int count = 0;
-    for (const auto& control : catalog::controls) {
-        const auto value = base.presetValue(preset, control);
+    for (size_t i = 0; i < catalog::controls.size(); ++i) {
+        const auto value = base.presetValue(preset, i);
         if (!value) continue;
-        shape[control.more] = *value;
+        shape[catalog::controls[i].more] = *value;
         ++count;
     }
     if (!count) return tell(std::format("Switch to {} and wait for body controls to load.", names[who]));
     dirty = true;
     applyLook(who, BodyLock);
     tell(std::format("{} / {} / {} controls selected.", names[who], preset.name, count));
+}
+
+void Runtime::changeAccessory(const Job& job) {
+    const int who = job.lead;
+    const auto ped = job.actor;
+    const auto slot = job.type == JobType::Headwear ? AccessorySlot::Headwear : AccessorySlot::Eyewear;
+    const auto* choice = job.key ? &catalog::accessories[job.key - 1] : nullptr;
+    if (!roaming) return tell("Return to free roam before changing accessories.");
+    if (appearance.requested[who][ClothingLock]) return tell("Wait for the outfit to finish loading.");
+    auto& live = appearance.live[who];
+    if (!readAppearance(ped, live, false) || !live.clothingReady) return tell("Wait for the outfit to finish loading.");
+    const auto inSlot = [slot](const WornGarment& garment) { return catalog::accessorySlot(garment.category) == slot; };
+    const auto previous = live.clothing;
+    if (!choice && std::ranges::none_of(previous, inSlot)) return tell("Nothing in this slot.");
+    const auto revision = inventoryRevision;
+    const auto current = [&] { return revision == inventoryRevision && player == ped && who == lead && leadFor(ped) == who; };
+    Key keep = 0;
+    if (choice) {
+        for (const auto item : choice->variants) {
+            const Piece key{item, choice->pack, 0xff0f0401};
+            const bool available = streamAccessory(ped, key);
+            if (!current() || appearance.requested[who][ClothingLock]) return;
+            if (!available) continue;
+            const bool accepted = equipPiece(ped, key, live);
+            if (!current()) return;
+            if (!accepted || !readAppearance(ped, live, false)) continue;
+            if (std::ranges::any_of(live.clothing, [&](const WornGarment& worn) {
+                return inSlot(worn) && worn.key.item == key.item && worn.key.pack == key.pack;
+            })) {
+                keep = item;
+                break;
+            }
+        }
+        if (!keep) return tell("This accessory did not load. Try another style.");
+    }
+    for (const auto& worn : previous) {
+        if (!inSlot(worn) || worn.key.item == keep) continue;
+        pedWornRemove(ped, worn.key.item);
+        if (!current()) return;
+    }
+    if (!readAppearance(ped, live, false) || !live.clothingReady ||
+        std::ranges::count_if(live.clothing, inSlot) != (keep ? 1 : 0) ||
+        (keep && std::ranges::none_of(live.clothing, [keep](const WornGarment& piece) { return piece.key.item == keep; })))
+        return tell("Could not verify this accessory. Your clothing lock is unchanged.");
+    auto& original = appearance.original[who].clothing;
+    if (original.empty()) original = previous;
+    auto& look = profile.looks[who];
+    if (look.hold[ClothingLock]) {
+        std::erase_if(look.clothing, inSlot);
+        std::ranges::copy_if(live.clothing, std::back_inserter(look.clothing), inSlot);
+        dirty = true;
+    }
+    tell(std::format("{} / {}", names[who], choice ? choice->name : "Accessory removed"));
 }
 
 void Runtime::takeOffOutfit() {
@@ -249,7 +414,7 @@ void Runtime::takeOffOutfit() {
     if (!readAppearance(actor, outfit, false) || !outfit.clothingReady) return tell("Wait for the outfit to finish loading.");
     std::vector<Key> layers;
     for (const auto& item : outfit.clothing) {
-        if (std::ranges::binary_search(catalog::clothingCategories, item.category) &&
+        if ((std::ranges::binary_search(catalog::clothingCategories, item.category) || catalog::accessorySlot(item.category)) &&
             std::ranges::find(baseLayers, item.category) == std::end(baseLayers) &&
             std::ranges::find(layers, item.category) == layers.end()) layers.push_back(item.category);
     }
@@ -263,48 +428,39 @@ void Runtime::takeOffOutfit() {
     auto& live = appearance.live[who];
     if (!readAppearance(actor, live, false)) return tell("Could not verify the outfit.");
     if (!removed && live.clothing == outfit.clothing) return tell("The game kept the current outfit.");
-    auto& held = profile.looks[who].hold[ClothingLock];
-    if (held) {
-        held = false;
+    auto& look = profile.looks[who];
+    if (look.hold[ClothingLock] && live.clothingReady && !live.clothing.empty()) {
+        look.clothing = live.clothing;
         dirty = true;
     }
-    appearance.requested[who][ClothingLock] = appearance.restoring[who][ClothingLock] = false;
-    appearance.feedback[who][ClothingLock] = "Released";
+    appearance.requested[who][ClothingLock] = false;
+    appearance.feedback[who][ClothingLock] = "Matched";
     const bool remaining = std::ranges::any_of(live.clothing, [&](const WornGarment& worn) {
         return std::ranges::find(layers, worn.category) != layers.end();
     });
     tell(remaining ? "The game kept some clothing. Ownership unchanged." : "Outfit taken off. Ownership unchanged.");
 }
 
-void Runtime::capture(int who, Lock group) {
-    if (who != lead || !ready || saving) return tell(std::format("Switch to {} in free roam first.", names[who]));
-    auto& live = appearance.live[who];
-    if (!readAppearance(player, live, group == BodyLock)) return tell("Give the character time to load.");
+void Runtime::toggleLock(int who, Lock group) {
     auto& look = profile.looks[who];
-    if (group == ToneLock && look.shade) return tell("Your tone adjustment is already saved.");
-    if (group == ClothingLock) {
-        if (!live.clothingReady || live.clothing.empty()) return tell("Wait for a complete outfit before saving.");
-        look.clothing = live.clothing;
-        appearance.requested[who][group] = appearance.restoring[who][group] = false;
-    } else if (group == FacialHairLock) {
-        if (who != Jason || !live.facialHair[Beard] || !live.facialHair[BeardColor]) return tell("Wait for Jason's facial hair to load.");
-        look.facialHair = live.facialHair;
-        appearance.requested[who][group] = appearance.restoring[who][group] = false;
-    } else if (group == BodyLock) {
-        if (live.shape.empty()) return tell("No body controls were returned.");
-        look.shape = live.shape;
+    auto& pending = appearance.requested[who][group];
+    if (look.hold[group]) {
+        look.hold[group] = false;
+        pending = false;
+        appearance.feedback[who][group] = "Released";
     } else {
-        if (group == FaceLock && look.donor) return tell("Your selected face features are already saved.");
-        const int first = static_cast<int>(group);
-        if (!live.parts[first].fit) return tell("This piece has no reusable key. Choose one from the list.");
-
-        for (int p = 0; p < Parts; ++p)
-            if (owner[p] == group) look.parts[p] = live.parts[p].fit ? live.parts[p] : Piece{};
-        if (group == HairLock) look.undyed = live.worn[Dye].empty();
+        if (!ready || saving || lead != who || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS())
+            return tell(std::format("Switch to {} in free roam first.", names[who]));
+        auto& live = appearance.live[who];
+        if (!readAppearance(player, live, group == BodyLock))
+            return tell("Give the character time to load.");
+        if (!appearance.readFeature(look, who, group, pending ? AppearanceState::Selection : AppearanceState::Live))
+            return tell(std::format("Wait for {} to finish loading. Lock unchanged.", locks[group]));
+        look.hold[group] = true;
+        applyLook(who, group);
     }
     dirty = true;
-    appearance.feedback[who][group] = "Saved";
-    tell(std::format("{} / {} saved. Use the lock to keep it.", names[who], locks[group]));
+    if (!blocked) tell(std::format("{} / {} {}", names[who], locks[group], look.hold[group] ? "locked" : "released"));
 }
 
 void Runtime::applyLook(int who, Lock group, bool restore) {
@@ -314,40 +470,14 @@ void Runtime::applyLook(int who, Lock group, bool restore) {
         face.failed = 0;
         face.retry = 0;
         face.retries = 0;
-        if (restore && look.donor) {
-            look.hold[group] = false;
-            appearance.requested[who][group] = appearance.restoring[who][group] = false;
-            dirty = true;
-            restoreFeatures(who);
-            return;
-        }
     }
-    if (group == ToneLock && restore && look.shade) {
-        look.hold[group] = false;
-        dirty = true;
-        appearance.requested[who][group] = appearance.restoring[who][group] = false;
-        restoreTone(who);
-        return;
-    }
-    const auto& original = appearance.original[who];
-    const auto& parts = restore ? original.parts : look.parts;
-    const auto& body = restore ? original.shape : look.shape;
-    const auto& clothes = restore ? original.clothing : look.clothing;
-    const auto& beard = restore ? original.facialHair : look.facialHair;
-    const bool available = group == ClothingLock ? !clothes.empty() :
-        group == BodyLock ? !body.empty() :
-        group == FacialHairLock ? who == Jason && (beard[Beard] || beard[BeardColor]) :
-        group == HairLock ? parts[Hair].item || parts[Dye].item :
-        group == ToneLock ? parts[ToneSlot].item || look.shade :
-        parts[Head].item || (!restore && look.donor);
-    if (!available)
-        return tell(restore ? "The original has not loaded yet." : "Save or choose a look first.");
     if (restore) {
-        look.hold[group] = false;
+        if (!appearance.readFeature(look, who, group, AppearanceState::Original)) return tell("The original has not loaded yet.");
+        if (group == FaceLock) restoreFeatures(who);
+        if (group == ToneLock) restoreTone(who);
         dirty = true;
     }
     appearance.requested[who][group] = true;
-    appearance.restoring[who][group] = restore;
     appearance.feedback[who][group] = "Waiting";
     appearance.nextScan = appearance.nextPiece = 0;
     for (auto& a : appearance.actors) if (a.lead == who) {
@@ -376,7 +506,9 @@ void Runtime::selectFacialHair(BarberPart part, Key kit) {
         for (Key item : style->pieces)
             if (item) selection.pieces.push_back({item, 0x44e21c90, 0xff0f0401});
     }
-    profile.looks[Jason].facialHair[part] = std::move(selection);
+    auto& look = profile.looks[Jason];
+    if (!look.hold[FacialHairLock] && !appearance.requested[Jason][FacialHairLock]) look.facialHair = {};
+    look.facialHair[part] = std::move(selection);
     dirty = true;
     applyLook(Jason, FacialHairLock);
 }
@@ -385,13 +517,17 @@ void Runtime::setPart(int who, Part part, Key id) {
     const auto group = owner[part];
     auto& look = profile.looks[who];
     if (part == Head) look.donor = 0;
+    if (group == HairLock && !look.hold[group] && !appearance.requested[who][group]) {
+        look.parts[Hair] = look.parts[Dye] = {};
+        look.undyed = false;
+    }
     if (part == Dye) look.undyed = false;
     if (part == ToneSlot && look.shade) {
         restoreTone(who);
         look.shade = 0;
     }
     auto& current = look.parts[part];
-    current = {id, 0x44e21c90, who == Jason ? 0xff0f0411U : 0xff0f0401U};
+    current = {id, 0x44e21c90, 0xff0f0401};
     dirty = true;
     applyLook(who, group);
 }
@@ -474,6 +610,15 @@ void Runtime::scanActors() {
     }
 }
 
+bool Runtime::donorReady(Model model) {
+    if (!model || (lead >= 0 && model == models[lead])) return true;
+    auto [entry, inserted] = appearance.donors.try_emplace(model);
+    auto& request = entry->second;
+    if (inserted) request.requested = now;
+    request.lastUse = now;
+    return request.loaded || now >= request.requested + 6000;
+}
+
 void Runtime::updateDonors(bool unload) {
     std::erase_if(appearance.donors, [&](auto& entry) {
         auto& [model, request] = entry;
@@ -501,7 +646,6 @@ void Runtime::maintainLook() {
     const bool primary = player == ped && lead == who && ready;
     auto& look = profile.looks[who];
     auto& pending = state.requested[who];
-    auto& reverting = state.restoring[who];
     auto& notes = state.feedback[who];
     auto& base = state.original[who];
     const auto active = [&](Lock lock) {
@@ -550,12 +694,17 @@ void Runtime::maintainLook() {
         live.facialHair = snapshot.facialHair;
         live.clothing = snapshot.clothing;
         live.clothingReady = snapshot.clothingReady;
+        live.worn = snapshot.worn;
         if (shape) live.shape = snapshot.shape;
+        if (blocked) for (auto group : lookParts) {
+            if (active(group) || (group == BodyLock && !shape) || (group == FacialHairLock && who != Jason)) continue;
+            state.readFeature(look, who, group);
+        }
     }
     if (shape) {
         actor.bodyAt = now + 365;
         if (active(BodyLock) && !snapshot.shape.empty()) {
-            const auto& wanted = primary && reverting[BodyLock] ? base.shape : look.shape;
+            const auto& wanted = look.shape;
             int applied = 0, failed = 0;
             for (auto& control : catalog::controls) {
                 const auto it = wanted.find(control.more);
@@ -571,7 +720,7 @@ void Runtime::maintainLook() {
                 if (paired && !pedBodySet(ped, control.less, std::max(0.f, -strength))) ++failed;
             }
             if (primary) {
-                pending[BodyLock] = reverting[BodyLock] = false;
+                pending[BodyLock] = false;
                 notes[BodyLock] = failed ? std::format("{} unavailable", failed) : applied ? "Applied" : "No edits";
             }
         }
@@ -580,11 +729,11 @@ void Runtime::maintainLook() {
         if (!active(group)) continue;
         auto& change = group == ClothingLock ? actor.outfit : actor.barber;
         if (now < change.next) continue;
-        const bool restoring = primary && reverting[group];
         Piece missing{};
+        bool accessory = false;
         Key extra = 0;
         if (group == ClothingLock) {
-            const auto& target = restoring ? base.clothing : look.clothing;
+            const auto& target = look.clothing;
             if (target.empty() || !snapshot.clothingReady) {
                 if (primary) notes[group] = "Waiting for outfit";
                 continue;
@@ -592,6 +741,7 @@ void Runtime::maintainLook() {
             for (const auto& desired : target)
                 if (std::ranges::find(snapshot.clothing, desired) == snapshot.clothing.end()) {
                     missing = desired.key;
+                    accessory = catalog::accessorySlot(desired.category).has_value();
                     break;
                 }
             for (const auto& worn : snapshot.clothing)
@@ -601,7 +751,7 @@ void Runtime::maintainLook() {
                 }
         } else {
             if (who != Jason) continue;
-            const auto& target = restoring ? base.facialHair : look.facialHair;
+            const auto& target = look.facialHair;
             if (!snapshot.facialHair[Beard] || !snapshot.facialHair[BeardColor]) {
                 if (primary) notes[group] = "Waiting for facial hair";
                 continue;
@@ -627,24 +777,33 @@ void Runtime::maintainLook() {
         if (!item) {
             change = {};
             if (primary) {
-                pending[group] = reverting[group] = false;
+                pending[group] = false;
                 notes[group] = "Matched";
             }
             continue;
         }
         if (change.item != item) change = {.item = item};
         if (!look.hold[group] && change.tries >= 4) {
-            pending[group] = reverting[group] = false;
+            pending[group] = false;
             notes[group] = "Piece unavailable";
             continue;
         }
         const auto tries = ++change.tries;
         change.next = now + (tries < 4 ? 275 : tries < 8 ? 1500 : 8000);
         if (primary) notes[group] = tries >= 4 ? "Retrying" : "Verifying";
-        if (missing.item) {
-            const auto bytes = std::bit_cast<std::array<uint8_t, 12>>(missing);
-            pedWornEquip(ped, bytes.data());
-        } else pedWornRemove(ped, extra);
+        if (!missing.item) {
+            pedWornRemove(ped, extra);
+            return;
+        }
+        if (accessory) {
+            if (!streamAccessory(ped, missing)) {
+                if (primary) notes[group] = "Waiting for assets";
+                return;
+            }
+            if (!active(group) || leadFor(ped) != who ||
+                std::ranges::find(look.clothing, missing, &WornGarment::key) == look.clothing.end()) return;
+        }
+        equipPiece(ped, missing, snapshot);
         return;
     }
     bool matched[3] = {true, true, true};
@@ -655,10 +814,10 @@ void Runtime::maintainLook() {
             matched[HairLock] = false;
             continue;
         }
-        const auto want = primary && reverting[group] ? base.parts[p] : look.parts[p];
+        const auto want = look.parts[p];
         const auto& worn = snapshot.worn[p];
         const bool equipped = !want.item || (worn.size() == 1 && worn.front() == want.item);
-        if (p == Dye && !want.item && (reverting[HairLock] || look.undyed) && !worn.empty()) {
+        if (p == Dye && !want.item && look.undyed && !worn.empty()) {
             if (!matched[HairLock]) continue;
             matched[group] = false;
             if (now < actor.retry[p]) continue;
@@ -684,7 +843,7 @@ void Runtime::maintainLook() {
                 }
                 actor.shade = look.shade;
                 if (primary) {
-                    pending[group] = reverting[group] = false;
+                    pending[group] = false;
                     notes[group] = result == ShadeResult::Done ? "Applied" : "Matched";
                 }
             } else {
@@ -718,16 +877,10 @@ void Runtime::maintainLook() {
             const auto style = std::ranges::find(catalog::styles, want.item, &Style::item);
             if (style != catalog::styles.end()) donor = style->model;
         }
-        if (donor) {
-            auto [entry, inserted] = state.donors.try_emplace(donor);
-            auto& request = entry->second;
-            if (inserted) request.requested = now;
-            request.lastUse = now;
-            if (!request.loaded && now < request.requested + 6000) {
-                matched[group] = false;
-                if (primary) notes[group] = "Waiting for assets";
-                continue;
-            }
+        if (!donorReady(donor)) {
+            matched[group] = false;
+            if (primary) notes[group] = "Waiting for assets";
+            continue;
         }
         if (std::ranges::find(worn, want.item) != worn.end()) {
             const auto duplicate = std::ranges::find_if(worn, [&](Key item) { return item && item != want.item; });
@@ -748,22 +901,23 @@ void Runtime::maintainLook() {
         if (actor.attempted[p] == want.item && now < actor.retry[p]) continue;
         if (p == Head && worn.empty()) continue;
         if (actor.attempted[p] != want.item) actor.misses[p] = 0;
+        if (primary && actor.misses[p] >= 3 && !look.hold[group]) {
+            pending[group] = false;
+            notes[group] = "Not kept";
+            tell(std::format("{} / The game did not keep {}. Try again in free roam.", names[who], slots[p]));
+            return;
+        }
         actor.attempted[p] = want.item;
         const int misses = ++actor.misses[p];
         actor.retry[p] = now + (misses < 4 ? 285 : misses < 8 ? 1250 : 8000);
         if (primary) notes[group] = "Loading";
         const auto bytes = std::bit_cast<std::array<uint8_t, 12>>(want);
         const bool accepted = pedWornEquip(ped, bytes.data()) != FALSE;
-        if (leadFor(ped) != who || !active(group) || (primary && reverting[group] ? base.parts[p] : look.parts[p]) != want) return;
+        if (leadFor(ped) != who || !active(group) || look.parts[p] != want) return;
         Observation check;
         const bool verified = accepted && readAppearance(ped, check, false) && std::ranges::find(check.worn[p], want.item) != check.worn[p].end();
-        if (primary && player == ped && lead == who) {
-            notes[group] = verified ? "Applied" : misses >= 3 ? "Retry later" : "Retrying";
-            if (!verified && misses >= 3 && !look.hold[group]) {
-                pending[group] = reverting[group] = false;
-                tell(std::format("{} / {} was declined. Previous look kept.", names[who], slots[p]));
-            }
-        }
+        if (primary && player == ped && lead == who)
+            notes[group] = misses >= 3 ? "Retrying" : verified ? "Verifying" : "Loading";
         if (misses == 1 || misses == 4 || misses == 8) {
             const auto msg = std::format("[PengBoy] {} {} {:08x} {} attempt {}", names[who], slots[p], want.item, verified ? "confirmed" : "pending", misses);
             logLine(msg.c_str());
@@ -772,7 +926,7 @@ void Runtime::maintainLook() {
     }
     if (primary) {
         for (Lock part : {FaceLock, ToneLock, HairLock}) if (active(part) && matched[part]) {
-            pending[part] = reverting[part] = false;
+            pending[part] = false;
             notes[part] = "Matched";
         }
     }

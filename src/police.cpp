@@ -25,6 +25,51 @@ struct RecordList {
 };
 
 constexpr Key tiers[] = {0xdce6e966, 0xb846a9f9, 0x79899614, 0x622eeb4e, 0x5d81effb, 0x9326a70c};
+constexpr Key law = joaat("law");
+
+struct CrimeReport {
+    Ped actor;
+    int incident;
+    bool pursuit, witnesses, recorded;
+
+    CrimeReport(Ped ped, int stars) : actor(ped) {
+        incident = _UNNAMED::_0xC6083B9EAAA46238(actor, 0, FALSE);
+        pursuit = stars > 0 || incident >= 0 || LAW::GET_WANTED_SCORE(actor) > 0 || LAW::IS_LAW_INCIDENT_ACTIVE(actor, 0, FALSE);
+        witnesses = LAW::ARE_WITNESSES_ACTIVE(actor);
+        recorded = ENTITY::_0x723168B594433AC4(actor, law, FALSE);
+    }
+
+    void clear(bool initial) const {
+        if (!initial && !pursuit && !witnesses && !recorded) return;
+        if (witnesses) {
+            const int set = ITEMSET::CREATE_ITEMSET(TRUE);
+            if (ITEMSET::IS_ITEMSET_VALID(set)) {
+                _UNNAMED::_0x920EFDFEADD08B9C(actor, set);
+                const int count = ITEMSET::GET_ITEMSET_SIZE(set);
+                for (int i = 0; i < count; ++i) {
+                    const auto item = ITEMSET::GET_INDEXED_ITEM_IN_ITEMSET(i, set);
+                    const auto witness = MISC::_GET_ENTITY_FROM_ITEM(item);
+                    if (witness.valid() && witness != actor && ENTITY::DOES_ENTITY_EXIST(witness) && ENTITY::IS_ENTITY_A_PED(witness))
+                        _UNNAMED::_0x308436E3C5EA8917(witness, actor);
+                }
+                ITEMSET::DESTROY_ITEMSET(set);
+            }
+        }
+        if (incident >= 0 && MISC::IS_INCIDENT_VALID(incident, FALSE)) {
+            PLAYER::_0x8A31B74018B9ED44(incident, TRUE);
+            MISC::DELETE_INCIDENT(incident);
+        }
+        if (pursuit) PLAYER::CLEAR_PLAYER_WANTED_LEVEL(actor);
+        _UNNAMED::_0x26C0FED09E467C98(actor);
+        for (BOOL reported : {TRUE, FALSE}) MISC::_0xDE5E897C76041647(actor, reported);
+        _UNNAMED::_0xA69A47FF7FACE4E7(actor, law, FALSE, TRUE);
+        _UNNAMED::_0x765EEACC6CBCDD50(actor, law, actor);
+        _UNNAMED::_0xD2E370F78B14A944(actor, law, actor);
+        _UNNAMED::_0x0E31A388B1913533(actor, law);
+        _UNNAMED::_0x0E31A388B1913533(actor, 0);
+        if (initial || witnesses) _UNNAMED::_0x18C604751D80CE34(actor, law, TRUE);
+    }
+};
 }
 
 void PoliceHeat::locate() {
@@ -163,20 +208,20 @@ void Runtime::updatePolice(PoliceAction action, int step) {
             if (!observe) tell(std::format("Wanted level {} / 6{}", police.level, profile.wantedLock ? " (lock on)" : ""));
         }
     }
-    police.pursuit = police.level > 0 || LAW::GET_WANTED_SCORE(player) > 0 ||
-        LAW::IS_LAW_INCIDENT_ACTIVE(player, 0, FALSE) || _UNNAMED::_0xC6083B9EAAA46238(player, 0, FALSE) >= 0;
     const bool clearing = clear || (police.finishAt && now < police.finishAt);
+    const CrimeReport active(player, police.level);
+    police.pursuit = active.pursuit;
+    police.reports = active.witnesses || active.recorded;
     police.records = false;
     bool readable = true;
+    std::optional<CrimeReport> companion;
     if (partner.valid() && leadFor(partner) == 1 - lead) {
+        companion.emplace(partner, PLAYER::GET_PLAYER_WANTED_LEVEL(partner));
+        police.pursuit |= companion->pursuit;
+        police.reports |= companion->witnesses || companion->recorded;
         const auto other = heat.partnerRecords(player, partner, clearing);
         police.records = other.value_or(false);
         readable = other.has_value();
-        if (PLAYER::GET_PLAYER_WANTED_LEVEL(partner) > 0 || LAW::GET_WANTED_SCORE(partner) > 0 ||
-            LAW::IS_LAW_INCIDENT_ACTIVE(partner, 0, FALSE)) {
-            if (clearing) PLAYER::CLEAR_PLAYER_WANTED_LEVEL(partner);
-            police.pursuit = true;
-        }
     }
     constexpr const char* records[] = {
         "police.known_look.appearance", "police.known_look.clothing", "police.known_look.vehicle", "police.heat_tier"
@@ -191,7 +236,8 @@ void Runtime::updatePolice(PoliceAction action, int step) {
         police.records = true;
         if (clearing && !gameFieldSet({}, field, 0)) readable = false;
     }
-    if (clear && (police.pursuit || police.records)) {
+    const bool activity = police.pursuit || police.records || police.reports;
+    if (clear && activity) {
         AUDIO::CANCEL_ALL_POLICE_REPORTS();
         if (police.pursuit && !_UNNAMED::_0x607BEC74A4846816(player)) {
             police.limit = PLAYER::GET_MAX_WANTED_LEVEL();
@@ -204,17 +250,21 @@ void Runtime::updatePolice(PoliceAction action, int step) {
             }
         }
         police.finishAt = now + 2500;
-        tell("Clearing wanted level, police search and heat.");
-    } else if (clear) tell(readable ? "No active search or heat." : "No pursuit. Some heat records are unavailable.");
-    if (police.finishAt && now >= police.finishAt) {
-        police.finishAt = 0;
-        if (police.pursuit || police.records) tell("Police activity is still present. Try again after the scene.");
-        else if (!readable) tell("Pursuit ended. Some heat records could not be verified.");
-        else logLine("[PengBoy] F4 / no pursuit or recognition records");
-    }
-    if (police.pursuit && (clear || police.releaseAt || (!paused && profile.wantedLock && !profile.wanted))) {
+        tell("Clearing pursuits, witness reports and police records.");
+    } else if (clear) tell(readable ? "Crime records reset. No active search or heat." : "Some police records are unavailable.");
+    if (clearing) {
+        active.clear(clear);
+        if (companion) companion->clear(clear);
+        if (active.pursuit) police.level = PLAYER::GET_PLAYER_WANTED_LEVEL(player);
+    } else if (active.pursuit && !paused && profile.wantedLock && !profile.wanted) {
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(player);
         police.level = PLAYER::GET_PLAYER_WANTED_LEVEL(player);
+    }
+    if (police.finishAt && now >= police.finishAt) {
+        police.finishAt = 0;
+        if (activity) tell("Police activity is still present. Try again after the scene.");
+        else if (!readable) tell("Pursuit ended. Some heat records could not be verified.");
+        else logLine("[PengBoy] F4 / no active pursuit, witnesses, police reports or known looks");
     }
     police.checkAt = now + (police.finishAt ? 125 : 250);
 }

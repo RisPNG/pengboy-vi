@@ -8,6 +8,9 @@ struct Actor {
     int count = 0;
     VhBodyControl shape[128]{};
     int controls = 0;
+    float stamina = 25.f, staminaCap = 120.f, depletion = 1.f;
+    bool infiniteStamina = false;
+    int ranks[32]{};
 };
 
 struct TestVehicle {
@@ -35,8 +38,14 @@ struct TestItem {
     uint32_t slot = 0;
 };
 
+struct TestEvidence {
+    int witness = 0;
+    bool reports = false, recognition = false, crime[2]{}, robbery = false, camera = false;
+    bool witnessMemory = false, otherFaction = false;
+};
+
 struct Scene {
-    uint32_t district = 0, lastBanner = 0;
+    uint32_t district = 0, area = 0, lastBanner = 0;
     uint32_t districtMessage = 0, lastCleared = 0;
     bool pinned = false, otherBanner = false, bannerAllowed = true;
     int areaTime = 0, logos = 0, nameRefreshes = 0, districtReads = 0;
@@ -48,6 +57,8 @@ struct Scene {
     bool shopReady = true, keepWheelsLocked = false;
     uint32_t version = 1794606036;
     void* gameBase = nullptr;
+    uintptr_t storyBase = 0, storySize = 0;
+    int ranks[2][32]{}, skillStats[2][3]{}, skillWrites = 0;
     uintptr_t memory = 0;
     uintptr_t cashSite = 0;
     const int64_t* walletLimit = nullptr;
@@ -67,6 +78,7 @@ struct Scene {
     int image[120]{};
     float imageX[120]{}, imageY[120]{};
     float imageWidth[120]{}, imageHeight[120]{};
+    struct { float left = 1.f, top = 1.f, right = 0.f, bottom = 0.f; } backdrop;
     float captionX[80]{};
     bool withheld[256]{};
     int blockedKey = 0, padClaims = 0, releases = 0;
@@ -88,7 +100,17 @@ struct Scene {
     Entity enemy{};
     float damage = 0.f, shake = 0.f;
     VhAmmo partnerAmmo{};
+    bool infiniteAmmo[6]{}, infiniteClip[6]{}, hiddenGun = false, rejectAmmo = false;
+    int ammoCapacity = 0, carriedAmmo = 0, specialAmmo = 0, ammoGrants = 0;
+    uint32_t loadedType = 0;
+    uint32_t throwable = 0;
+    int throwableCount = 0, throwableLimit = 0, parachuteState = -1;
+    bool carriesThrowable = false;
     int stars = 0, score = 0, incident = -1, maxStars = 5;
+    TestEvidence evidence[6]{};
+    int witnessSet = 0, setsCreated = 0, setsDestroyed = 0, stoppedReports = 0;
+    int deletedIncident = -1, aftermathDisabled = -1;
+    bool noItemSets = false;
     bool searching = false, suppressed = false, detected = true;
     uint64_t suppressionTarget = 0;
     int starClears = 0, reports = 0, heatClears = 0, lookClears = 0;
@@ -105,6 +127,7 @@ struct Scene {
     int fuel = 0, repair = 0, unlock = 0, tracking = 0;
     int requests = 0, released = 0, modelReady = 0;
     bool shooting = false, mission = false, drawn = false;
+    float shotAge = 0.f;
     uint64_t largeVehicle = 0;
     Vector3 gun{};
     Vector3 cameraOrigin{}, cameraRotation{}, gameplayRotation{}, rayFrom{}, rayTo{};

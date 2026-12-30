@@ -40,23 +40,26 @@ bool victory::ModShop::openStock() const {
     return true;
 }
 
-bool victory::LocationBanner::poll(District& here, bool hold) {
+bool victory::LocationHud::poll(District& here, int bannerMode) {
     ++scene.districtReads;
     if (!scene.hudAvailable) return false;
-    here = {scene.district, scene.areaTime, 1, 2, scene.discovered, message && message == scene.districtMessage, scene.otherBanner};
-    if (hold && here.key && here.nameTime < 650) {
-        ++scene.nameRefreshes;
-        scene.areaTime = 1100;
-    }
+    here = {bannerMode ? scene.district : 0, scene.area ? scene.area : scene.district, scene.areaTime,
+        1, 2, scene.discovered, message && message == scene.districtMessage, scene.otherBanner};
     return true;
 }
 
-bool victory::LocationBanner::show(const District& here, bool hold) {
+bool victory::LocationHud::show(const District& here, int bannerMode, int nameDuration) {
+    if (nameDuration) {
+        REQUIRE(here.area && scene.areaTime == here.nameTime && nameDuration > scene.areaTime);
+        ++scene.nameRefreshes;
+        scene.areaTime = nameDuration;
+    }
+    if (!bannerMode) return true;
     REQUIRE(here.key && here.key == scene.district && here.name == 1 && here.subtitle == 2);
-    REQUIRE(!hold || (!scene.otherBanner && !scene.districtMessage));
+    REQUIRE(!scene.otherBanner && (bannerMode != Always || !scene.districtMessage));
     if (!scene.bannerAllowed) return true;
     message = scene.districtMessage = ++scene.logos;
-    scene.pinned = hold;
+    scene.pinned = bannerMode == Always;
     scene.lastBanner = here.key;
     return true;
 }
@@ -68,6 +71,12 @@ int victory::addInventoryItems(Ped who, const Key* items, int count) {
     if (scene.transaction) return scene.transaction;
     if (items[0] == 0x63eebfa8 || items[0] == 0xaa9decef) {
         scene.records[30] = {31, items[0], who.a == 1 ? 4u : 5u};
+        return 0;
+    }
+    if (items[0] == parachuteItem) {
+        REQUIRE(count == 1);
+        const auto slot = static_cast<Key>(who.a + 24);
+        scene.records[slot] = {slot + 1, parachuteItem, static_cast<Key>(who.a + 1), false, 1, 0xc4de1c03};
         return 0;
     }
     for (int i = 0; i < count; ++i) {
@@ -130,7 +139,6 @@ static void appearance(const fs::path& folder) {
     Runtime game = start();
     game.blocked = true;
     advance(game, 5);
-    game.capture(Jason, BodyLock);
     const auto& c = catalog::controls.front();
     REQUIRE(game.profile.looks[Jason].shape.at(c.more) == 420);
     scene.actors[1].controls = 1;
@@ -138,7 +146,7 @@ static void appearance(const fs::path& folder) {
     advance(game, 6);
     REQUIRE(scene.actors[1].shape[0].value == .42f);
     scene.actors[1].controls = 2;
-    game.capture(Jason, BodyLock);
+    advance(game, 6);
     game.adjust(Jason, c, -700);
     game.profile.looks[Jason].hold[BodyLock] = true;
     game.setPart(Jason, Hair, 0x0207);
@@ -194,7 +202,7 @@ static void appearance(const fs::path& folder) {
     REQUIRE(wearing(scene.actors[1], 0x0207));
     restart.applyLook(Jason, HairLock, true);
     advance(restart, 24);
-    REQUIRE(wearing(scene.actors[1], 0x0201) && !restart.profile.looks[Jason].hold[HairLock]);
+    REQUIRE(wearing(scene.actors[1], 0x0201) && restart.profile.looks[Jason].hold[HairLock]);
     scene.declineEquip = true;
     restart.setPart(Jason, Head, 0x000d);
     advance(restart, 100);
@@ -405,6 +413,128 @@ static void metersAndWorld() {
     REQUIRE(!unknown.supported && scene.health == 17);
 }
 
+static void reserveAmmo() {
+    auto game = start();
+    scene.ammo = {0x362C337E, 12, 5, 61};
+    scene.carriedAmmo = 61;
+    scene.ammoCapacity = 100;
+    scene.partnerHere = true;
+    scene.partnerAmmo = {0xA0F6D6A7, 8, 1, 20};
+    game.profile.ammo = true;
+    advance(game, 1);
+    REQUIRE(scene.infiniteAmmo[1] && scene.ammo.total == 100);
+    advance(game, 15);
+    REQUIRE(scene.infiniteAmmo[1] && scene.infiniteAmmo[2] && !scene.infiniteClip[1] && !scene.infiniteClip[2]);
+    REQUIRE(scene.ammo.rounds == 5 && scene.ammo.total == 100 && scene.carriedAmmo == 100);
+    REQUIRE(scene.partnerAmmo.rounds == 1 && scene.partnerAmmo.total == 33);
+    REQUIRE(scene.ammoGrants == 1 && scene.ammoSets == 2);
+
+    for (int i = 0; i < 8; ++i) {
+        scene.ammo.total -= scene.ammo.rounds;
+        scene.carriedAmmo = scene.ammo.total;
+        scene.ammo.rounds = 0;
+        advance(game, 3);
+        REQUIRE(!scene.ammo.rounds && scene.ammo.total == 100 && scene.carriedAmmo == 100);
+        scene.ammo.rounds = 12;
+        advance(game, 2);
+        REQUIRE(scene.ammo.rounds == 12 && scene.ammo.total == 100);
+    }
+    scene.ammo = {0xA0F6D6A7, 8, 7, 25};
+    scene.hiddenGun = true;
+    scene.carriedAmmo = 25;
+    scene.ammoCapacity = 40;
+    scene.infiniteAmmo[1] = false;
+    game.profile.bothLeads = false;
+    advance(game, 3);
+    REQUIRE(scene.infiniteAmmo[1] && !scene.infiniteAmmo[2]);
+    REQUIRE(scene.carriedAmmo == 40 && scene.ammo.rounds == 7);
+    scene.drawn = true;
+    scene.loadedType = 0x811b;
+    scene.carriedAmmo = 19;
+    scene.specialAmmo = 1;
+    advance(game, 3);
+    REQUIRE(scene.specialAmmo == 40 && scene.carriedAmmo == 19 && scene.ammo.rounds == 7);
+
+    scene.hiddenGun = false;
+    scene.loadedType = 0;
+    scene.rejectAmmo = true;
+    scene.carriedAmmo = scene.ammo.total = scene.ammo.rounds = 0;
+    advance(game, 3);
+    REQUIRE(!scene.ammo.rounds && scene.ammo.total == 40 && !scene.carriedAmmo);
+    scene.rejectAmmo = false;
+    scene.ammo.total = 62;
+    advance(game, 3);
+    REQUIRE(scene.ammo.total == 62 && scene.carriedAmmo == 40);
+    game.profile.ammo = false;
+    scene.ammo.total = scene.carriedAmmo = 2;
+    advance(game, 3);
+    REQUIRE(!scene.infiniteAmmo[1] && scene.ammo.total == 2 && scene.carriedAmmo == 2);
+
+    scene.infiniteAmmo[2] = true;
+    game.profile.bothLeads = game.profile.ammo = true;
+    advance(game, 3);
+    game.resetEffects();
+    REQUIRE(!scene.infiniteAmmo[1] && scene.infiniteAmmo[2] && !scene.infiniteClip[1] && !scene.infiniteClip[2]);
+}
+
+static void rifleAndThrowableAmmo() {
+    auto game = start();
+    game.profile.ammo = true;
+    game.profile.bulletMultiplier = 2;
+    scene.hiddenGun = true;
+    for (const auto& choice : catalog::weapons) {
+        const auto group = std::string_view(choice.group);
+        if (group != "Assault rifles" && group != "Launchers") continue;
+        const int size = group == "Launchers" ? 1 : 30;
+        scene.ammo = {static_cast<Key>(choice.key), size, 0, 0};
+        scene.ammoCapacity = size * 5;
+        scene.carriedAmmo = 0;
+        advance(game, 3);
+        REQUIRE(scene.carriedAmmo == size * 5 && scene.ammo.rounds == 0);
+        REQUIRE(scene.infiniteAmmo[1] && !scene.infiniteClip[1]);
+    }
+
+    for (const auto& choice : catalog::weapons) {
+        if (std::string_view(choice.group) != "Thrown") continue;
+        scene.throwable = static_cast<Key>(choice.key);
+        scene.throwableLimit = 6;
+        scene.throwableCount = 0;
+        scene.carriesThrowable = false;
+        scene.ammo = {};
+        advance(game, 3);
+        REQUIRE(!scene.throwableCount);
+        scene.carriesThrowable = true;
+        scene.throwableCount = 1;
+        advance(game, 3);
+        REQUIRE(scene.throwableCount == scene.throwableLimit);
+        scene.ammo = {scene.throwable, 0, 0, 0};
+        scene.hiddenGun = false;
+        scene.shooting = true;
+        scene.throwableCount = 0;
+        advance(game, 3);
+        REQUIRE(scene.throwableCount == 6 && scene.ammo.total == 6 && scene.ammo.rounds == 0);
+        REQUIRE(!scene.roundsFired && !scene.booms);
+        scene.shooting = false;
+        scene.hiddenGun = true;
+        scene.ammo = {0x5DD5E66D, 30, 21, 52};
+        scene.throwableCount = 0;
+        advance(game, 3);
+        REQUIRE(scene.throwableCount == 6 && scene.ammo.rounds == 21);
+        scene.carriesThrowable = false;
+        scene.throwableCount = 0;
+        advance(game, 3);
+        REQUIRE(!scene.throwableCount);
+    }
+    scene.carriesThrowable = true;
+    scene.throwableLimit = 0;
+    advance(game, 3);
+    REQUIRE(scene.throwableCount > 0);
+    game.profile.ammo = false;
+    scene.throwableCount = 1;
+    advance(game, 3);
+    REQUIRE(scene.throwableCount == 1 && !scene.infiniteAmmo[1] && !scene.grants);
+}
+
 static void moneyAndWardrobe() {
     auto game = start();
     game.requestMoney(Pocket);
@@ -474,6 +604,7 @@ struct Keyboard {
     void frame(uint64_t elapsed = 0) {
         if (elapsed) advance(game, 1, elapsed);
         scene.labels = scene.pictures = scene.blocked = scene.blockedKey = 0;
+        scene.backdrop = {};
         std::ranges::fill(scene.withheld, false);
         menu.frame();
         constexpr auto devices = VH_BLOCK_MOUSE | VH_BLOCK_MOUSE_POINTER;
@@ -752,14 +883,14 @@ static void clothingSlots(const fs::path& folder) {
     keys.press(VK_ESCAPE);
     keys.clickLabel("Saved looks");
     keys.clickLabel("Slot 1");
-    keys.clickLabel("Save current appearance");
+    keys.clickLabel("Save to slot");
     REQUIRE(!game.profile.savedLooks[Jason][0]);
     keys.clickLabel("Confirm");
     keys.clickLabel("Rename slot");
     for (char c : std::string_view("PIER")) keys.press(c);
     keys.press(VK_RETURN);
     auto saved = game.profile.savedLooks[Jason][0];
-    REQUIRE(saved && saved->name == "PIER" && saved->look.clothing == look.clothing && saved->look.hold[ClothingLock]);
+    REQUIRE(saved && saved->name == "PIER" && saved->look.clothing == look.clothing && look.hold[ClothingLock]);
     REQUIRE(!game.profile.savedLooks[Lucia][0] && Profile::read(game.path) == game.profile);
     REQUIRE(pedWornRemove({1}, shirt.item));
     REQUIRE(pedWornEquip({1}, reinterpret_cast<const uint8_t*>(&jacket)));
@@ -785,10 +916,10 @@ static void clothingSlots(const fs::path& folder) {
     keys.press(VK_ESCAPE);
     keys.clickLabel("Saved looks");
     keys.clickLabel("Slot 2");
-    keys.clickLabel("Save current appearance");
+    keys.clickLabel("Save to slot");
     keys.clickLabel("Confirm");
     const auto second = game.profile.savedLooks[Jason][1];
-    REQUIRE(second && second->look.clothing.size() == 1 && !second->look.hold[ClothingLock]);
+    REQUIRE(second && second->look.clothing.size() == 1 && !look.hold[ClothingLock]);
     keys.press(VK_ESCAPE);
     keys.press('F', VK_CONTROL);
     keys.press('P');
@@ -801,12 +932,14 @@ static void clothingSlots(const fs::path& folder) {
     for (auto item : accessories) REQUIRE(!wearing(jason, item));
     keys.clickLabel("Load look + clothing");
     advance(game, 55);
-    REQUIRE(wearing(jason, pants.item) && look.hold[ClothingLock] && game.profile.savedLooks[Jason][1] == second);
+    REQUIRE(wearing(jason, pants.item) && !look.hold[ClothingLock] && game.profile.savedLooks[Jason][1] == second);
+    game.toggleLock(Jason, ClothingLock);
+    REQUIRE(look.hold[ClothingLock]);
     for (auto item : accessories) REQUIRE(wearing(jason, item));
     REQUIRE(wearing(jason, holster.item));
     for (int i = 0; i < jason.count; ++i) if (jason.worn[i].item == pants.item) jason.worn[i].hasKey = false;
     game.saveLook(Jason, 0);
-    REQUIRE(game.profile.savedLooks[Jason][0] == saved && game.notice.find("incomplete") != std::string::npos);
+    REQUIRE(game.profile.savedLooks[Jason][0] == saved && game.notice.find("unchanged") != std::string::npos);
     scene.player = 2;
     advance(game, 25);
     game.saveLook(Lucia, 1);
@@ -823,7 +956,7 @@ static void clothingSlots(const fs::path& folder) {
     restart.loadLook(Jason, 1, std::span(&lookParts[ClothingLock], 1));
     advance(restart, 50);
     for (auto item : accessories) REQUIRE(!wearing(scene.actors[1], item));
-    REQUIRE(wearing(scene.actors[1], shirt.item) && !restart.profile.looks[Jason].hold[ClothingLock]);
+    REQUIRE(wearing(scene.actors[1], shirt.item) && restart.profile.looks[Jason].hold[ClothingLock]);
     restart.loadLook(Lucia, 1, completeLook);
     advance(restart, 10);
     REQUIRE(!wearing(scene.actors[2], other.item));
@@ -839,6 +972,91 @@ static void clothingSlots(const fs::path& folder) {
     const auto broken = Profile::read(game.path);
     REQUIRE(!broken.looks[Jason].hold[ClothingLock] && !broken.savedLooks[Jason][1]);
     REQUIRE(broken.savedLooks[Jason][0] == saved && broken.savedLooks[Lucia] == disk.savedLooks[Lucia]);
+}
+
+static void foundAccessories(const fs::path& folder) {
+    auto game = start();
+    game.path = folder / "found.ini";
+    scene.artwork = true;
+    scene.modelReady = 1;
+    auto& jason = scene.actors[1];
+    auto& lucia = scene.actors[2];
+    for (Key item : {0x750001u, 0x872c1332u, 0xd8ec3a1du, 0x55c9d860u}) {
+        const Piece piece{item, 0x44e21c90, 0xff0f0411};
+        REQUIRE(pedWornEquip(game.player, reinterpret_cast<const uint8_t*>(&piece)));
+    }
+    game.toggleLock(Jason, ClothingLock);
+    auto& held = game.profile.looks[Jason];
+    advance(game, 5);
+    const auto before = held.clothing;
+    REQUIRE(before.size() == 4);
+    Keyboard keys(game);
+    keys.press(VK_F2);
+    keys.clickLabel("Wardrobe & map");
+    keys.clickLabel("Found accessories");
+    keys.clickLabel("Jason");
+    keys.clickLabel("Found headwear");
+    REQUIRE(keys.seen("Take off headwear"));
+    keys.press('F', VK_CONTROL);
+    for (char c : std::string_view("ARMY")) keys.press(c);
+    keys.press(VK_RETURN);
+    keys.clickLabel("Army Cap 1 / Default");
+    advance(game, 20);
+    REQUIRE(wearing(jason, 0x94a8a921) && !wearing(jason, 0xd8ec3a1d));
+    REQUIRE(wearing(jason, 0x872c1332) && wearing(jason, 0x750001) && wearing(jason, 0x55c9d860));
+    REQUIRE(held.hold[ClothingLock] && held.clothing.size() == before.size());
+    REQUIRE(held.clothing.back().key.pack == 0x44e21c90 && !scene.grants);
+    game.saveLook(Jason, 0);
+    REQUIRE(game.profile.savedLooks[Jason][0]);
+    keys.clickLabel("Army Cap 1 / Style 2");
+    advance(game, 15);
+    REQUIRE(held.clothing.back().key.pack == 0xe8cddf6b);
+    REQUIRE(game.profile.savedLooks[Jason][0]->look.clothing.back().key.pack == 0x44e21c90);
+    keys.clickLabel("Army Cap 1 / Style 3");
+    advance(game, 15);
+    REQUIRE(held.clothing.back().key.pack == 0x1465a09b && held.clothing.size() == before.size());
+    constexpr Lock clothing[] = {ClothingLock};
+    game.loadLook(Jason, 0, clothing);
+    advance(game, 18);
+    REQUIRE(held.hold[ClothingLock] && wearing(jason, 0x94a8a921) && game.appearance.feedback[Jason][ClothingLock] == "Matched");
+    REQUIRE(held.clothing.back().key.pack == 0x44e21c90);
+    keys.press(VK_ESCAPE);
+    if (!keys.seen("Found eyewear")) keys.press(VK_ESCAPE);
+    keys.clickLabel("Found eyewear");
+    keys.press('F', VK_CONTROL);
+    for (char c : std::string_view("AVIATORS")) keys.press(c);
+    keys.press(VK_RETURN);
+    scene.declineEquip = true;
+    keys.clickLabel("Aviators Glasses 2 / Style 1");
+    advance(game, 12);
+    REQUIRE(wearing(jason, 0x872c1332) && !wearing(jason, 0xed02b60d));
+    scene.declineEquip = false;
+    keys.clickLabel("Aviators Glasses 2 / Style 1");
+    advance(game, 12);
+    REQUIRE(wearing(jason, 0xed02b60d) && !wearing(jason, 0x872c1332));
+    REQUIRE(wearing(jason, 0x94a8a921) && wearing(jason, 0x750001));
+    REQUIRE(Profile::read(game.path).looks[Jason] == held);
+    keys.press(VK_F2);
+    const auto saved = held;
+    scene.player = 2;
+    advance(game, 12);
+    keys.press(VK_F2);
+    keys.clickLabel("Appearance");
+    keys.clickLabel("Lucia");
+    keys.clickLabel("Clothing");
+    keys.clickLabel("Found accessories");
+    keys.clickLabel("Found eyewear");
+    keys.clickLabel("Aviators Glasses 2");
+    advance(game, 18);
+    REQUIRE(wearing(lucia, 0x2b1cd30a) && held == saved && !scene.grants);
+    game.saveLook(Lucia, 0);
+    const auto read = Profile::read(game.path);
+    REQUIRE(read.savedLooks[Lucia][0] && read.savedLooks[Lucia][0]->look.clothing.size() == 1);
+    REQUIRE(read.savedLooks[Lucia][0]->look.clothing.front().key.fit == 0xff0f0401);
+    keys.clickLabel("Take off eyewear");
+    advance(game, 6);
+    REQUIRE(!wearing(lucia, 0x2b1cd30a) && held == saved && !scene.grants);
+    REQUIRE(game.profile.savedLooks[Lucia][0] == read.savedLooks[Lucia][0]);
 }
 
 static void wardrobeRemoval() {
@@ -967,11 +1185,11 @@ static void takeOffOutfit() {
         REQUIRE(pedWornEquip({static_cast<uint64_t>(2 - who)}, reinterpret_cast<const uint8_t*>(&otherShirt)));
         const int original = active.count, savedOther = other.count;
         scene.records[7] = {8, 0x750001, 4, true};
-        game.capture(who, ClothingLock);
+        game.toggleLock(who, ClothingLock);
+        advance(game, 5);
         auto& look = game.profile.looks[who];
         REQUIRE(look.clothing.size() == 5);
         const auto saved = look.clothing;
-        look.hold[ClothingLock] = true;
         game.profile.looks[1 - who].hold[ClothingLock] = true;
         Keyboard keys(game);
         keys.press(VK_F2);
@@ -985,12 +1203,12 @@ static void takeOffOutfit() {
         advance(game, 30);
         REQUIRE(active.count == original - 4 && wearing(active, base.item) && wearing(active, 0x3421));
         REQUIRE(!wearing(active, 0x750001) && !wearing(active, 0x750002) && !wearing(active, 0x750003) && !wearing(active, 0x750004));
-        REQUIRE(!look.hold[ClothingLock] && look.clothing == saved);
+        REQUIRE(look.hold[ClothingLock] && look.clothing.size() == 1 && look.clothing.front().key == base);
         REQUIRE(game.profile.looks[1 - who].hold[ClothingLock] && other.count == savedOther && wearing(other, otherShirt.item));
         REQUIRE(!scene.lastGuid && scene.records[7].id == 8 && !scene.grants);
-        game.applyLook(who, ClothingLock);
+        game.applyLook(who, ClothingLock, true);
         advance(game, 40);
-        REQUIRE(active.count == original && wearing(active, 0x750001) && wearing(active, 0x750002));
+        REQUIRE(look.hold[ClothingLock] && look.clothing == saved && active.count == original && wearing(active, 0x750001) && wearing(active, 0x750002));
         game.enqueue(JobType::TakeOffOutfit, 0);
         scene.player = 2 - who;
         advance(game, 20);
@@ -1197,6 +1415,147 @@ static void partnerHeat() {
     REQUIRE(game.notice.find("verified") != std::string::npos);
 }
 
+static void trainingLevels() {
+    auto game = start();
+    std::vector<uint8_t> image(0x112000);
+    scene.gameBase = image.data();
+    scene.memory = reinterpret_cast<uintptr_t>(image.data());
+    scene.length = image.size();
+    scene.storyBase = scene.memory + 0x2000;
+    scene.storySize = image.size() - 0x2000;
+    scene.writable = true;
+    scene.artwork = true;
+    const uint32_t pe = 0x80, size = 0x0b06d000;
+    std::memcpy(image.data() + 0x3c, &pe, sizeof pe);
+    std::memcpy(image.data() + pe + 8, &gameVersion, sizeof gameVersion);
+    std::memcpy(image.data() + pe + 0x50, &size, sizeof size);
+    struct Owner { uint32_t prefix[3], key, index, scope, pad[14]; uintptr_t physique; };
+    struct Skills {
+        uintptr_t type;
+        Key key;
+        int body, weight, weightPoints;
+        float weightChange;
+        int strength, reps, workouts, cardio, steps, runs, focus, focusPoints, stamp;
+        bool operator==(const Skills&) const = default;
+    };
+    struct Story {
+        uintptr_t type;
+        uint32_t count, capacity;
+        uintptr_t stride, flags, descriptor;
+        struct Entry { uint64_t bucket, key; Owner* owner; } entries[3];
+        Owner owners[3];
+        Skills records[3];
+    };
+    auto& story = *reinterpret_cast<Story*>(scene.storyBase + 0xffff8);
+    story.type = scene.memory + 0xabc4750;
+    story.count = 2;
+    story.capacity = 3;
+    story.stride = sizeof(Story::Entry);
+    for (int who = 0; who < Leads; ++who) {
+        story.entries[who] = {3, characters[who], &story.owners[who]};
+        story.owners[who] = {{}, characters[who], uint32_t(who), who == Jason ? 0x25350e5cu : 0xb3634b85u, {}, reinterpret_cast<uintptr_t>(&story.records[who])};
+        story.records[who] = {0x4555, characters[who], 6, 2, -1, .75f, 1, 15, 2, 1, 16, 1, 0, 12, 450};
+        scene.ranks[who][29] = 60;
+        scene.ranks[who][0] = scene.ranks[who][30] = 125;
+        scene.ranks[who][1] = scene.ranks[who][31] = 119;
+        scene.skillStats[who][0] = scene.skillStats[who][1] = 1;
+    }
+    auto& jason = story.records[Jason];
+    auto& lucia = story.records[Lucia];
+    const auto initial = lucia;
+    Keyboard keys(game);
+    keys.press(VK_F2);
+    keys.clickLabel("Player");
+    keys.clickLabel("Skills");
+    keys.clickLabel("Lucia");
+    keys.frame(16);
+    keys.frame(16);
+    REQUIRE(keys.seen("Level 2") && keys.seen("Level 1"));
+    keys.press(VK_DOWN);
+    keys.press(VK_RIGHT);
+    REQUIRE(keys.seen("2 > 3") && scene.writes == 0);
+    keys.press(VK_RETURN);
+    REQUIRE(lucia.cardio == 2 && !lucia.steps && !lucia.runs && lucia.strength == 1 && lucia.workouts == 2 && lucia.focusPoints == 12);
+    REQUIRE(scene.ranks[Lucia][31] == 129 && scene.ranks[Jason][31] == 119 && scene.skillStats[Lucia][1] == 2);
+    REQUIRE(scene.ranks[Lucia][1] == 129 && scene.ranks[Lucia][0] == 125 && scene.ranks[Jason][1] == 119);
+    REQUIRE(!scene.actors[1].ranks[31] && jason.cardio == 1 && jason.steps == 16);
+    scene.ranks[Lucia][1] = 123;
+    keys.press(VK_LEFT);
+    keys.press(VK_LEFT);
+    keys.press(VK_RETURN);
+    REQUIRE(lucia.cardio == 0 && scene.ranks[Lucia][31] == 109 && scene.ranks[Lucia][1] == 103);
+    keys.press(VK_UP);
+    for (int i = 0; i < 4; ++i) keys.press(VK_RIGHT);
+    keys.press(VK_RETURN);
+    REQUIRE(lucia.strength == 4 && lucia.body == 16 && lucia.weight == 2 && !lucia.workouts && !lucia.reps);
+    REQUIRE(scene.ranks[Lucia][29] == 100 && scene.ranks[Lucia][30] == 145 && scene.ranks[Lucia][0] == 145);
+    lucia.reps = 7;
+    keys.clickLabel("Max all skills");
+    REQUIRE(!lucia.focus && !lucia.cardio);
+    keys.press(VK_RETURN);
+    REQUIRE(lucia.strength == 4 && lucia.reps == 7 && lucia.cardio == 3 && lucia.focus == 3 && !lucia.focusPoints);
+    REQUIRE(lucia.stamp == initial.stamp && lucia.weightChange == initial.weightChange && lucia.weightPoints == -1);
+    REQUIRE(scene.ranks[Lucia][31] == 139 && scene.ranks[Lucia][30] == 145 && scene.skillWrites == 5);
+    REQUIRE(scene.ranks[Lucia][1] == 133 && scene.ranks[Lucia][0] == 145);
+    const auto done = lucia;
+    const auto untouched = jason;
+    keys.press(VK_ESCAPE);
+    keys.clickLabel("Jason");
+    keys.frame(16);
+    keys.frame(16);
+    REQUIRE(jason.strength == 1 && jason.cardio == 1 && jason.focus == 0);
+    scene.denied = reinterpret_cast<uintptr_t>(&jason.cardio);
+    keys.clickLabel("Max all skills");
+    keys.press(VK_RETURN);
+    REQUIRE(jason == untouched && scene.skillWrites == 5 && scene.ranks[Jason][29] == 60);
+    REQUIRE(scene.ranks[Jason][0] == 125 && scene.ranks[Jason][1] == 119 && !scene.actors[1].ranks[0]);
+    scene.denied = 0;
+    keys.frame(16);
+    keys.frame(16);
+    keys.clickLabel("Max all skills");
+    keys.press(VK_RETURN);
+    REQUIRE(jason.strength == 3 && jason.body == 14 && jason.cardio == 3 && jason.focus == 3 && lucia == done);
+    REQUIRE(scene.ranks[Jason][30] == 145 && scene.ranks[Jason][31] == 139 && scene.actors[1].ranks[30] == 145);
+    REQUIRE(scene.ranks[Jason][0] == 145 && scene.ranks[Jason][1] == 139);
+    REQUIRE(scene.actors[1].ranks[0] == 145 && scene.actors[1].ranks[1] == 139);
+    REQUIRE(scene.actors[1].ranks[29] == 100 && !game.dirty && !scene.payCalls && !scene.grants);
+    auto writes = scene.writes;
+    game.setSkill(Jason, Training::All);
+    REQUIRE(scene.writes == writes && scene.skillWrites == 8);
+    game.setSkill(Jason, Training::Strength, -1);
+    story.owners[Jason].scope = 0;
+    game.setSkill(Jason, Training::Strength);
+    REQUIRE(scene.writes == writes && jason.strength == 3);
+    story.owners[Jason].scope = 0x25350e5c;
+    story.entries[2] = {4, characters[Jason], &story.owners[2]};
+    story.count = 3;
+    story.owners[2] = story.owners[Jason];
+    story.owners[2].physique = reinterpret_cast<uintptr_t>(&story.records[2]);
+    story.records[2] = untouched;
+    keys.frame(16);
+    keys.frame(16);
+    REQUIRE(!game.training.source.map && keys.seen("Unavailable"));
+    story.entries[2] = {};
+    story.count = 2;
+    keys.frame(3500);
+    keys.frame(16);
+    REQUIRE(game.training.source.map);
+    game.setSkill(Jason, Training::Focus, -1);
+    scene.saving = true;
+    keys.frame(16);
+    game.setSkill(Jason, Training::Focus);
+    REQUIRE(scene.writes == writes);
+    scene.saving = false;
+    keys.press(VK_F2);
+    jason = untouched;
+    scene.loading = true;
+    keys.frame(16);
+    scene.loading = false;
+    advance(game, 18);
+    REQUIRE(!game.training.source.map && jason == untouched && lucia == done && scene.writes == writes);
+    keys.menu.unload();
+}
+
 static void sharedEffects(const fs::path& folder) {
     auto game = start();
     game.path = folder / "effects.ini";
@@ -1212,16 +1571,35 @@ static void sharedEffects(const fs::path& folder) {
     REQUIRE(scene.shielding[1] && scene.shielding[2] && scene.immune[1] && scene.immune[2]);
     REQUIRE(!scene.healed && !game.profile.health && Profile::read(game.path).invincible);
     keys.clickLabel("Full health");
+    auto& controlled = scene.actors[1];
+    auto& partner = scene.actors[2];
+    partner.infiniteStamina = true;
+    partner.depletion = 0.5f;
     keys.clickLabel("Infinite stamina");
     keys.clickLabel("Infinite focus");
     keys.clickLabel("Infinite reserve ammo");
     advance(game, 4);
     REQUIRE(scene.partnerStamina && scene.stamina && scene.partnerFocus && scene.focus);
+    REQUIRE(controlled.infiniteStamina && controlled.depletion == 0.f && controlled.stamina == 120.f);
+    REQUIRE(partner.infiniteStamina && partner.depletion == 0.f && partner.stamina == 120.f);
+    controlled.stamina = 0.f;
+    controlled.staminaCap = 150.f;
+    controlled.infiniteStamina = false;
+    controlled.depletion = 1.75f;
+    keys.frame(8);
+    REQUIRE(controlled.infiniteStamina && controlled.depletion == 0.f && controlled.stamina == 150.f);
     REQUIRE(scene.partnerHealth == scene.maximum && scene.health == scene.maximum && scene.healed == 2);
     REQUIRE(scene.ammo.total == 26 && scene.partnerAmmo.total == 36 && scene.partnerAmmo.rounds == 4);
     keys.clickLabel("Effect targets");
     keys.frame(100);
     REQUIRE(scene.immune[1] && !scene.immune[2] && !scene.shielding[2]);
+    REQUIRE(partner.infiniteStamina && partner.depletion == 0.5f);
+    keys.clickLabel("Infinite stamina");
+    keys.frame(8);
+    REQUIRE(!controlled.infiniteStamina && controlled.depletion == 1.75f);
+    controlled.stamina = 42.f;
+    keys.frame(100);
+    REQUIRE(controlled.stamina == 42.f);
     keys.clickLabel("Effect targets");
     keys.clickLabel("Invincible");
     keys.frame(100);
@@ -1273,7 +1651,13 @@ static void sharedEffects(const fs::path& folder) {
     REQUIRE(scene.booms == 5);
     game.resetEffects();
     REQUIRE(!scene.shielding[1] && !scene.immune[1] && scene.immune[2] && !game.profile.invincible);
-    REQUIRE(Profile::read(game.path).bulletMultiplier == 2);
+    const auto saved = Profile::read(game.path);
+    REQUIRE(saved.effect == Normal && saved.bulletMultiplier == 1 && !saved.ammo);
+    game.profile = saved;
+    scene.shooting = true;
+    --scene.ammo.rounds;
+    advance(game, 4);
+    REQUIRE(scene.booms == 5 && scene.roundsFired == 2);
 }
 
 static void screenshotKeys() {
@@ -1365,6 +1749,64 @@ static void inventoryActions(const fs::path& folder) {
     advance(game, 1);
     REQUIRE(scene.grants == grants && scene.fallbackGrants == 2 && itemCount(game.player, 0x2d06662e) == 5);
     keys.menu.unload();
+}
+
+static void parachutePolicy(const fs::path& folder) {
+    auto game = start();
+    game.path = folder / "parachute.ini";
+    scene.walletOnly = scene.artwork = true;
+    scene.records[0] = {1, 0x48c58e62, 0};
+    scene.records[1] = {2, 0x4f31c2d3, 1, false, 1, 0xd07c7f8d};
+    scene.records[2] = {3, 0x4f31c2d3, 1, false, 1, 0xdea71bfa};
+    scene.records[5] = {6, 0x7c407083, 2};
+    REQUIRE(game.profile.parachute == StoryParachute);
+    Keyboard keys(game);
+    keys.press(VK_F2);
+    keys.clickLabel("Player");
+    keys.clickLabel("Parachute");
+    keys.frame(700);
+    REQUIRE(keys.seen("Always") && Profile::read(game.path).parachute == KeepParachute);
+    REQUIRE(scene.grants == 1 && itemCount(game.player, parachuteItem) == 1);
+    advance(game, 20);
+    REQUIRE(scene.grants == 1);
+    scene.records[25] = {};
+    scene.saving = true;
+    advance(game, 8);
+    REQUIRE(scene.grants == 1);
+    scene.saving = false;
+    advance(game, 6);
+    REQUIRE(scene.grants == 2 && itemCount(game.player, parachuteItem) == 1);
+    scene.parachuteState = 2;
+    keys.clickLabel("Parachute");
+    keys.frame(700);
+    REQUIRE(keys.seen("Never") && Profile::read(game.path).parachute == NoParachute);
+    REQUIRE(!scene.lastGuid && itemCount(game.player, parachuteItem) == 1);
+    scene.parachuteState = -1;
+    scene.vehicles[1].airborne = true;
+    advance(game, 8);
+    REQUIRE(!scene.lastGuid);
+    scene.vehicles[1].airborne = false;
+    advance(game, 6);
+    REQUIRE(scene.lastGuid == 26 && !itemCount(game.player, parachuteItem));
+    scene.records[25] = {26, parachuteItem, 2};
+    advance(game, 8);
+    REQUIRE(!scene.records[25].id);
+    keys.clickLabel("Parachute");
+    keys.frame(700);
+    REQUIRE(Profile::read(game.path).parachute == StoryParachute);
+    scene.records[25] = {26, parachuteItem, 2};
+    advance(game, 8);
+    REQUIRE(scene.records[25].id == 26);
+    keys.clickLabel("Parachute");
+    keys.press(VK_F2);
+    scene.player = 2;
+    advance(game, 18);
+    REQUIRE(game.lead == Lucia && itemCount(game.player, parachuteItem) == 1 && scene.records[25].id == 26);
+    game.profile.parachute = NoParachute;
+    advance(game, 8);
+    REQUIRE(scene.lastGuid == 27 && scene.records[25].id == 26 && !scene.records[26].id);
+    game.resetEffects();
+    REQUIRE(game.profile.parachute == StoryParachute && Profile::read(game.path).parachute == StoryParachute);
 }
 
 static void inventoryRemoval() {
@@ -1633,7 +2075,7 @@ static void savedTravel(const fs::path& folder) {
     keys.clickLabel("Slot 1");
     keys.clickLabel("Teleport here");
     REQUIRE(!game.travel && !scene.moves);
-    keys.clickLabel("Save current location");
+    keys.clickLabel("Save location");
     REQUIRE(!game.profile.destinations[0]);
     keys.clickLabel("Confirm");
     REQUIRE(game.profile.destinations[0] && game.profile.destinations[0]->heading == scene.heading);
@@ -1679,10 +2121,10 @@ static void savedTravel(const fs::path& folder) {
     again.clickLabel("Teleport");
     again.clickLabel("Saved locations");
     again.clickLabel("Slot 1");
-    again.clickLabel("Save current location");
+    again.clickLabel("Save location");
     again.press(VK_ESCAPE);
     REQUIRE(resumed.profile.destinations[0]->x == 42.125f);
-    again.clickLabel("Save current location");
+    again.clickLabel("Save location");
     again.clickLabel("Confirm");
     REQUIRE(resumed.profile.destinations[0]->x == -351.f && resumed.profile.destinations[0]->name == "PIER 3");
     again.clickLabel("Delete location");
@@ -1698,6 +2140,75 @@ static void savedTravel(const fs::path& folder) {
     REQUIRE(checked.moveMeters == 10 && checked.itemQuantity == 1 && checked.destinations[11]->name == "My House");
 }
 
+static void liveLocks(const fs::path& folder) {
+    auto game = start();
+    game.path = folder / "live-locks.ini";
+    scene.artwork = true;
+    auto& actor = scene.actors[1];
+    auto& look = game.profile.looks[Jason];
+    const Piece shirt{0x750001, 0x2413, 0xff0f0401}, coat{0x750004, 0x7241, 0xff0f0401};
+    const Piece style{0x0204, 0x44e21c90, 0xff0f0401}, dye{0x0308, 0x44e21c90, 0xff0f0401};
+    REQUIRE(pedWornEquip(game.player, reinterpret_cast<const uint8_t*>(&shirt)));
+    game.saveLook(Jason, 0);
+    const auto original = game.profile.savedLooks[Jason][0];
+    REQUIRE(original && original->look.parts[Hair].item == 0x0201);
+    Keyboard keys(game);
+    keys.press(VK_F2);
+    keys.clickLabel("Appearance");
+    keys.clickLabel("Jason");
+    keys.clickLabel("Hair");
+    REQUIRE(!keys.seen("Save current") && !keys.seen("Reapply saved"));
+    keys.clickLabel("Lock Hair");
+    REQUIRE(look.hold[HairLock] && look.parts[Hair].item == 0x0201);
+    keys.clickLabel("Lock Hair");
+    keys.press(VK_F2);
+    REQUIRE(pedWornRemove(game.player, 0x0201) && pedWornRemove(game.player, 0x0301));
+    REQUIRE(pedWornEquip(game.player, reinterpret_cast<const uint8_t*>(&style)));
+    REQUIRE(pedWornEquip(game.player, reinterpret_cast<const uint8_t*>(&dye)));
+    REQUIRE(pedWornRemove(game.player, shirt.item));
+    REQUIRE(pedWornEquip(game.player, reinterpret_cast<const uint8_t*>(&coat)));
+    actor.shape[0].value = .61f;
+    game.toggleLock(Jason, HairLock);
+    game.toggleLock(Jason, BodyLock);
+    game.toggleLock(Jason, ClothingLock);
+    const auto& control = catalog::controls.front();
+    REQUIRE(look.parts[Hair] == style && look.parts[Dye] == dye);
+    REQUIRE(look.shape.at(control.more) == 610 && look.clothing.front().key == coat);
+    game.setPart(Jason, Hair, 0x0207);
+    game.adjust(Jason, control, -50);
+    advance(game, 40);
+    REQUIRE(wearing(actor, 0x0207) && wearing(actor, dye.item) && !wearing(actor, style.item));
+    REQUIRE(look.hold[BodyLock] && look.shape.at(control.more) == 560 && actor.shape[0].value == .56f);
+    constexpr Lock features[]{HairLock, ClothingLock};
+    game.loadLook(Jason, 0, features);
+    advance(game, 40);
+    REQUIRE(look.hold[HairLock] && look.hold[ClothingLock] && look.hold[BodyLock]);
+    REQUIRE(wearing(actor, 0x0201) && wearing(actor, 0x0301) && wearing(actor, shirt.item));
+    REQUIRE(!wearing(actor, 0x0207) && !wearing(actor, coat.item) && actor.shape[0].value == .56f);
+    game.toggleLock(Jason, HairLock);
+    game.setPart(Jason, Hair, style.item);
+    game.toggleLock(Jason, HairLock);
+    advance(game, 40);
+    REQUIRE(wearing(actor, style.item) && look.hold[HairLock] && look.parts[Dye].item == 0x0301);
+    game.toggleLock(Jason, ClothingLock);
+    game.loadLook(Jason, 0, std::span(features).last(1));
+    scene.loading = true;
+    advance(game, 2);
+    actor = leadActor(Jason);
+    REQUIRE(pedWornEquip(game.player, reinterpret_cast<const uint8_t*>(&coat)));
+    scene.loading = false;
+    advance(game, 50);
+    REQUIRE(wearing(actor, style.item) && wearing(actor, coat.item) && !wearing(actor, shirt.item));
+    REQUIRE(actor.shape[0].value == .56f && !look.hold[ClothingLock]);
+    REQUIRE(game.profile.savedLooks[Jason][0] == original && game.profile.looks[Lucia] == Appearance{});
+    game.commit();
+    auto restart = start();
+    restart.profile = Profile::read(game.path);
+    advance(restart, 40);
+    REQUIRE(wearing(scene.actors[1], style.item) && !wearing(scene.actors[1], shirt.item));
+    REQUIRE(scene.actors[1].shape[0].value == .56f && wearing(scene.actors[2], 0x0202));
+}
+
 static void wholeLooks(const fs::path& folder) {
     auto game = start();
     game.path = folder / "looks.ini";
@@ -1711,9 +2222,10 @@ static void wholeLooks(const fs::path& folder) {
     keys.clickLabel("Jason");
     keys.clickLabel("Saved looks");
     keys.clickLabel("Slot 1");
+    const auto initialEquips = scene.equips;
     keys.clickLabel("Load look");
-    REQUIRE(!game.profile.savedLooks[Jason][0] && game.profile.looks[Jason] == Appearance{});
-    keys.clickLabel("Save current appearance");
+    REQUIRE(!game.profile.savedLooks[Jason][0] && scene.equips == initialEquips && !scene.morphs);
+    keys.clickLabel("Save to slot");
     keys.clickLabel("Cancel");
     REQUIRE(!game.profile.savedLooks[Jason][0]);
 
@@ -1727,11 +2239,11 @@ static void wholeLooks(const fs::path& folder) {
     const auto& control = catalog::controls.front();
     jason.shape[control.more] = -270;
     advance(game, 40);
-    keys.clickLabel("Save current appearance");
+    keys.clickLabel("Save to slot");
     keys.clickLabel("Confirm");
     REQUIRE(game.profile.savedLooks[Jason][0] && !game.profile.savedLooks[Lucia][0]);
     const auto first = game.profile.savedLooks[Jason][0]->look;
-    REQUIRE(first.parts == jason.parts && first.hold == jason.hold && first.shape == jason.shape && first.size == jason.size);
+    REQUIRE(first.parts == jason.parts && jason.hold[BodyLock] && first.shape == jason.shape && first.size == jason.size);
     REQUIRE(first.clothing.size() == 1 && first.clothing.front().key == shirt);
     scene.actors[1].controls = 0;
     jason.size = 100;
@@ -1759,9 +2271,10 @@ static void wholeLooks(const fs::path& folder) {
     lucia.strength = 65;
     lucia.shade = 20;
     lucia.hold[HairLock] = true;
+    lucia.hold[ToneLock] = true;
     lucia.hold[FaceLock] = true;
     lucia.size = 104;
-    keys.clickLabel("Save current appearance");
+    keys.clickLabel("Save to slot");
     keys.clickLabel("Confirm");
     const auto disk = Profile::read(game.path);
     REQUIRE(disk == game.profile && disk.savedLooks[Jason][0]->look == first);
@@ -1770,7 +2283,7 @@ static void wholeLooks(const fs::path& folder) {
     REQUIRE(second.donor == lucia.donor && second.shade == 20 && second.strength == 65);
     REQUIRE(second.parts[Head].item == leadHeads[Lucia] && second.parts[Hair].item == 0x0206);
     REQUIRE(second.undyed && !second.parts[Dye].item && second.shape.at(control.more) == 420);
-    REQUIRE(second.size == 104 && second.hold == lucia.hold);
+    REQUIRE(second.size == 104 && lucia.hold[HairLock]);
     keys.press(VK_F2);
     keys.menu.unload();
 
@@ -1784,8 +2297,10 @@ static void wholeLooks(const fs::path& folder) {
     REQUIRE(wearing(scene.actors[2], 0x0008));
     restart.loadLook(Lucia, 0, completeLook);
     REQUIRE(restart.profile.looks[Lucia] == second && restart.profile.looks[Jason] == Appearance{});
+    REQUIRE(restart.profile.looks[Lucia].hold[FaceLock] && !restart.profile.looks[Lucia].hold[HairLock]);
     restart.loadLook(Jason, 0, completeLook);
     REQUIRE(restart.profile.looks[Lucia] == second && restart.profile.looks[Jason] == first);
+    REQUIRE(!restart.profile.looks[Jason].hold[BodyLock]);
     REQUIRE(Profile::read(game.path) == restart.profile);
     advance(restart, 80);
     REQUIRE(wearing(scene.actors[1], 9) && wearing(scene.actors[1], 0x0109));
@@ -1816,12 +2331,13 @@ static void bodyPresets(const fs::path& folder) {
     keys.clickLabel("Body");
     auto& look = game.profile.looks[Jason];
     const Key hip = 0x6c83d62b, thigh = 0x525a6395, chest = 0xfbc18785, biceps = 0xc0fd5915;
-    look.shape[hip] = 520;
+    std::ranges::find(actor.shape, hip, &VhBodyControl::id)->value = .52f;
+    advance(game, 6);
     keys.clickLabel("Muscle presets");
     keys.clickLabel("Athletic");
     REQUIRE(keys.seen("Selected"));
     advance(game, 5);
-    REQUIRE(look.shape.at(biceps) == 550 && !look.shape.contains(thigh));
+    REQUIRE(look.shape.at(biceps) == 550 && look.shape.at(thigh) == 100);
     REQUIRE(look.shape.at(hip) == 520);
     keys.clickLabel("Bodybuilder");
     REQUIRE(look.shape.at(biceps) == 1600);
@@ -1853,6 +2369,66 @@ static void bodyPresets(const fs::path& folder) {
     REQUIRE(Profile::read(game.path) == game.profile);
     REQUIRE(game.profile.looks[Lucia] == Appearance{});
     keys.menu.unload();
+}
+
+static void characterBodies(const fs::path& folder) {
+    for (const auto who : {Jason, Lucia}) {
+        auto game = start();
+        game.path = folder / std::format("{}-body.ini", names[who]);
+        scene.player = who + 1;
+        auto& actor = scene.actors[scene.player];
+        actor.controls = 0;
+        constexpr Key belly = 0xefc858c0, muscle = 0x860a629a, shoulder = 0x6d8264ca, hipWidth = 0x6c83d62b;
+        for (const auto& control : catalog::controls) {
+            if ((who == Lucia && control.more == 0xc0fd5915) || (who == Jason && control.more == hipWidth)) continue;
+            actor.shape[actor.controls++] = {control.more, .3f};
+            if (control.less && control.more != muscle) actor.shape[actor.controls++] = {control.less, 0.f};
+        }
+        auto& look = game.profile.looks[who];
+        look.size = 108;
+        look.shade = 15;
+        look.parts[Hair] = {0x325, 0x44e21c90, 0xff0f0401};
+        scene.artwork = true;
+        advance(game, 24);
+        Keyboard keys(game);
+        keys.press(VK_F2);
+        keys.clickLabel("Appearance");
+        keys.clickLabel(names[who]);
+        keys.clickLabel("Body");
+        keys.clickLabel("Character presets");
+        advance(game, 6);
+        REQUIRE(look.parts[Hair].item == Key(0x201 + who) && !look.shade);
+        const auto original = look;
+        REQUIRE(keys.seen("Story characters"));
+        keys.press('F', VK_CONTROL);
+        for (char c : std::string("CAL HAM")) keys.press(c);
+        REQUIRE(keys.seen("Cal Hampton"));
+        keys.press(VK_RETURN);
+        keys.press(VK_RETURN);
+        advance(game, 12);
+        keys.frame();
+        REQUIRE(keys.seen("Matches"));
+        REQUIRE(look.shape.at(belly) == 1000 && look.shape.at(muscle) == 100);
+        REQUIRE(look.shape.at(shoulder) == -100 && look.shape.contains(hipWidth) == (who == Lucia));
+        if (who == Lucia) REQUIRE(look.shape.at(hipWidth) == original.shape.at(hipWidth));
+        REQUIRE(look.shape.contains(0xc0fd5915) == (who == Jason));
+        REQUIRE(actor.model == models[who] && !scene.equips);
+        auto expected = original;
+        expected.shape = look.shape;
+        REQUIRE(look == expected && game.profile.looks[1 - who] == Appearance{});
+        const auto fat = std::ranges::find(actor.shape, belly, &VhBodyControl::id);
+        const auto upper = std::ranges::find(actor.shape, shoulder, &VhBodyControl::id);
+        REQUIRE(fat->value == 1.f && upper->value == 0.f && (upper + 1)->value == .1f);
+        keys.press(VK_ESCAPE);
+        keys.press(VK_ESCAPE);
+        keys.clickLabel("Lock Body");
+        keys.press(VK_F2);
+        REQUIRE(Profile::read(game.path).looks[who] == look);
+        fat->value = .1f;
+        advance(game, 15);
+        REQUIRE(fat->value == 1.f && look.size == 108);
+        keys.menu.unload();
+    }
 }
 
 static void playerSize() {
@@ -1936,7 +2512,7 @@ static void resetEffects(const fs::path& folder) {
     REQUIRE(pedWornEquip({1}, reinterpret_cast<const uint8_t*>(&top)));
     game.saveLook(Jason, 1);
     const auto slot = p.savedLooks[Jason][1];
-    REQUIRE(slot && slot->look.size == 101 && slot->look.hold[BodyLock]);
+    REQUIRE(slot && slot->look.size == 101 && p.looks[Jason].hold[BodyLock]);
     p.cash[Jason] = {300, true};
     p.cash[Lucia] = {2100, true};
     p.shared[Stash - 1] = {800, true};
@@ -2031,9 +2607,11 @@ static void cameraRecovery(const fs::path& folder) {
     keys.press(VK_F2);
     keys.clickLabel("Player");
     REQUIRE(!scene.renderRequests && !scene.camScans);
+    keys.press(VK_END);
     keys.clickLabel("Recover camera", 4);
     keys.clickArt("K");
     REQUIRE(game.profile.bindings.at(0x24b) == "camera.recover");
+    keys.press(VK_HOME);
     keys.clickLabel("Full health", 4);
     keys.clickArt("H");
     keys.press(VK_F2);
@@ -2067,6 +2645,7 @@ static void cameraRecovery(const fs::path& folder) {
     scene.car = 10;
     keys.press(VK_F2);
     keys.clickLabel("Player");
+    keys.press(VK_END);
     keys.clickLabel("Recover camera");
     keys.frame(260);
     REQUIRE(scene.renderRequests == 2 && scene.camScans == scans && scene.viewRequests == 1 && !game.camera.checkAt);
@@ -2114,12 +2693,12 @@ static void vignetteRemoval(const fs::path& folder) {
         Keyboard keys(game);
         keys.press(VK_F2);
         keys.clickLabel("Player");
-        REQUIRE(!game.vignetteRemoved && !game.profile.noVignette);
+        REQUIRE(!game.vignetteRemovedAtLaunch && !game.profile.noVignette);
         keys.clickLabel("Remove vignette");
         REQUIRE(keys.seen("On (restart)") && Profile::read(path).noVignette);
         game.releaseAssists(true);
         advance(game, 40);
-        REQUIRE(!game.vignetteRemoved && game.profile.noVignette);
+        REQUIRE(!game.vignetteRemovedAtLaunch && game.profile.noVignette);
         keys.clickLabel("Remove vignette");
         REQUIRE(!keys.seen("(restart)") && !Profile::read(path).noVignette);
         keys.clickLabel("Remove vignette");
@@ -2135,13 +2714,37 @@ static void vignetteRemoval(const fs::path& folder) {
         Keyboard keys(game);
         keys.press(VK_F2);
         keys.clickLabel("Player");
-        REQUIRE(game.vignetteRemoved && game.profile.noVignette && !keys.seen("(restart)"));
+        REQUIRE(game.vignetteRemovedAtLaunch && game.profile.noVignette && !keys.seen("(restart)"));
         keys.clickLabel("Remove vignette");
         REQUIRE(keys.seen("Off (restart)") && !Profile::read(path).noVignette);
         keys.clickLabel("Remove vignette");
         REQUIRE(!keys.seen("(restart)") && Profile::read(path).noVignette);
         game.resetEffects();
         REQUIRE(!Profile::read(path).noVignette && game.notice.find("Restart") != std::string::npos);
+        keys.menu.unload();
+    }
+    {
+        static std::vector<bool> changes;
+        changes.clear();
+        Runtime game;
+        game.path = path;
+        game.profile.noVignette = true;
+        game.suppressVignette = [](bool hide) { changes.push_back(hide); };
+        advance(game, 12);
+        REQUIRE(changes == std::vector<bool>{true});
+        Keyboard keys(game);
+        keys.press(VK_F2);
+        keys.clickLabel("Player");
+        keys.clickLabel("Remove vignette");
+        REQUIRE(!keys.seen("(restart)") && !Profile::read(path).noVignette);
+        REQUIRE((changes == std::vector<bool>{true, false}));
+        keys.clickLabel("Remove vignette");
+        REQUIRE(!keys.seen("(restart)") && Profile::read(path).noVignette);
+        advance(game, 40);
+        REQUIRE((changes == std::vector<bool>{true, false, true}));
+        game.resetEffects();
+        REQUIRE((changes == std::vector<bool>{true, false, true, false}));
+        REQUIRE(!Profile::read(path).noVignette && game.notice.find("Restart") == std::string::npos);
         keys.menu.unload();
     }
     for (const auto key : {L"LARP_VIGNETTE", L"LARP_AIM_VIGNETTE", L"LARP_DARK_EDGES"}) SetEnvironmentVariableW(key, nullptr);
@@ -2362,7 +2965,7 @@ static void mouseControls() {
     keys.clickLabel("Clear search");
     keys.press(VK_DOWN);
     keys.press(VK_RETURN);
-    REQUIRE(keys.seen("Capture current look"));
+    REQUIRE(keys.seen("Jason") && keys.seen("Lucia") && !keys.seen("Capture current look"));
     keys.clickLabel("←");
     scene.focused = false;
     keys.move(.08f, .21f, 1);
@@ -2552,7 +3155,9 @@ static void controls(const fs::path& folder) {
         REQUIRE(game.blocked && keys.seen("Story mode") && keys.seen("1 / "));
     }
     keys.press(VK_RETURN);
-    REQUIRE(keys.seen("Full health") && keys.seen("Recover camera"));
+    REQUIRE(keys.seen("Full health") && keys.seen("Skills"));
+    keys.press(VK_END);
+    REQUIRE(keys.seen("Recover camera"));
     keys.press(VK_ESCAPE);
     for (DWORD key : {VK_F3, VK_F4, VK_F5, VK_F6, VK_OEM_3}) keys.press(key);
     REQUIRE(game.blocked && keys.seen("Story mode") && !scene.reports);
@@ -2600,7 +3205,7 @@ static void controls(const fs::path& folder) {
     keys.press(VK_F2);
     keys.press(VK_DOWN);
     keys.press(VK_RETURN);
-    REQUIRE(keys.seen("Capture current look"));
+    REQUIRE(keys.seen("Jason") && keys.seen("Lucia") && !keys.seen("Capture current look"));
     keys.press(VK_DOWN);
     keys.press(VK_RETURN);
     REQUIRE(keys.seen("Hair"));
@@ -2621,7 +3226,7 @@ static void controls(const fs::path& folder) {
         if (game.profile.looks[Lucia].parts[Hair].item == 0xf2dd4d8dU) { found = true; break; }
         keys.press(VK_DOWN);
     }
-    REQUIRE(found && !game.profile.looks[Jason].parts[Hair].item);
+    REQUIRE(found && game.profile.looks[Jason].parts[Hair].item == 0x0201 && !game.profile.looks[Jason].hold[HairLock]);
     keys.press(VK_F3);
     REQUIRE(game.blocked);
     keys.press(VK_F2);
@@ -3065,7 +3670,7 @@ static void vehiclePrompts() {
     bike.running = false;
     scene.car = 7;
     keys.frame(300);
-    REQUIRE(keys.seen("CLEAR STOLEN STATUS") && !keys.seen("REMOVE SECURITY") && !keys.seen("IGNITION"));
+    REQUIRE(!keys.seen("F3") && !keys.seen("STOLEN") && !keys.seen("REMOVE SECURITY"));
     REQUIRE(bike.stolen && !bike.unlocks && scene.partReads == 1);
     for (int i = 0; i < 10; ++i) keys.frame(16);
     REQUIRE(scene.partReads == 1);
@@ -3131,6 +3736,16 @@ static void hudPrompts() {
     auto game = start();
     Keyboard keys(game);
     scene.artwork = true;
+    const auto checkPlacement = [] {
+        const auto& box = scene.backdrop;
+        REQUIRE(box.left > .01f && box.left < .04f && box.right < .36f);
+        REQUIRE(box.top > .44f && box.bottom < .56f);
+        REQUIRE(std::abs((box.top + box.bottom) * .5f - .5f) < .001f);
+        for (int i = 0; i < scene.labels; ++i) {
+            REQUIRE(scene.captionX[i] > box.left && scene.captionX[i] + getTextWidth(scene.captions[i], scene.captionHeight[i]) < box.right);
+            REQUIRE(scene.captionY[i] > box.top && scene.captionY[i] + scene.captionHeight[i] < box.bottom);
+        }
+    };
     const auto picture = [](std::string_view name) {
         for (int n = 0; n < scene.pictures; ++n)
             if (scene.paths[scene.image[n]] == name) return n;
@@ -3145,14 +3760,24 @@ static void hudPrompts() {
         REQUIRE(record != catalog::allVehicles.end());
         car.model = record->key;
         keys.frame(300);
-        REQUIRE(keys.seen("CLEAR STOLEN STATUS") && picture(expected) >= 0 && picture("F4") < 0);
+        REQUIRE(!keys.seen("STOLEN") && picture(expected) < 0 && picture("F3") < 0);
+        car.alarm = true;
+        keys.frame(300);
+        REQUIRE(keys.seen("STOLEN / ALARM") && picture(expected) >= 0 && picture("F4") < 0);
+        car.alarm = false;
         const int key = picture("F3"), icon = picture(expected);
         REQUIRE(key >= 0 && scene.imageX[key] < scene.imageX[icon] && scene.imageX[icon] < scene.captionX[0]);
         REQUIRE(scene.imageX[key] > .01f && scene.captionX[0] < .1f);
-        REQUIRE(scene.imageY[key] > .70f && scene.imageY[key] + scene.imageHeight[key] * .5f < .80f);
+        checkPlacement();
     }
+    car.stolen = false;
     car.alarmFlags = 1;
     car.alarm = true;
+    keys.frame(300);
+    REQUIRE(keys.seen("DISABLE ALARM") && picture("F3") >= 0 && picture("F4") < 0);
+    REQUIRE(std::abs(scene.imageY[picture("F3")] - .5f) < .002f);
+    checkPlacement();
+    car.stolen = true;
     car.tracker = 0x2147f71c;
     car.ignition = 0x3000;
     scene.stars = 3;
@@ -3163,10 +3788,7 @@ static void hudPrompts() {
     REQUIRE(scene.imageY[police] + scene.imageHeight[police] * .5f < scene.imageY[vehicle] - scene.imageHeight[vehicle] * .5f);
     REQUIRE(std::abs(scene.imageX[vehicle] - scene.imageX[police]) < .002f);
     REQUIRE(scene.imageWidth[star] < scene.imageHeight[star]);
-    for (int i = 0; i < scene.labels; ++i) {
-        REQUIRE(scene.captionX[i] > .01f && scene.captionX[i] + getTextWidth(scene.captions[i], scene.captionHeight[i]) < .36f);
-        REQUIRE(scene.captionY[i] > .61f && scene.captionY[i] + scene.captionHeight[i] < .80f);
-    }
+    checkPlacement();
     const int loaded = scene.textures;
     for (int i = 0; i < 12; ++i) keys.frame(16);
     REQUIRE(scene.textures == loaded);
@@ -3176,14 +3798,19 @@ static void hudPrompts() {
     keys.frame(300);
     REQUIRE(keys.seen("UNLOCK & CLEAR SECURITY") && keys.seen("DOORS / STOLEN / IGNITION / ALARM / TRACKER"));
     REQUIRE(picture("F3") >= 0 && picture("F4") >= 0 && scene.textures == loaded);
+    checkPlacement();
     scene.camera = false;
     keys.frame(16);
     REQUIRE(picture("F3") < 0 && picture("F4") < 0 && !scene.labels);
     scene.camera = true;
     scene.stars = 0;
     scene.heat = 4;
+    car.present = false;
     keys.frame(400);
     REQUIRE(picture("known") >= 0 && picture("wanted") < 0 && keys.seen("CLEAR POLICE HEAT"));
+    REQUIRE(picture("F3") < 0 && picture("F4") >= 0);
+    REQUIRE(std::abs(scene.imageY[picture("F4")] - .5f) < .002f);
+    checkPlacement();
     keys.press(VK_F2);
     REQUIRE(!keys.seen("REMOVE SECURITY") && !keys.seen("CLEAR POLICE HEAT"));
     keys.clickLabel("Money");
@@ -3269,7 +3896,7 @@ static void vehicleSecurity() {
     REQUIRE(!other.tracker && !other.stolen && !other.influence && other.running && !other.starts);
     REQUIRE(parked.unlocks == unlocked && !scene.repair && !scene.fuel);
     advance(game, 50);
-    const char* prompts[] = {"CLEAR STOLEN STATUS", "DISABLE ALARM", "UNLOCK IGNITION", "REMOVE TRACKER", nullptr, nullptr, "DISABLE ALARM"};
+    const char* prompts[] = {nullptr, "DISABLE ALARM", "UNLOCK IGNITION", "REMOVE TRACKER", nullptr, nullptr, "DISABLE ALARM"};
     for (size_t i = 0; i < std::size(prompts); ++i) {
         if (i == 0) other.stolen = true;
         if (i == 1) other.alarm = true;
@@ -3282,8 +3909,9 @@ static void vehicleSecurity() {
         REQUIRE(prompts[i] ? keys.seen(prompts[i]) : !keys.seen("F3"));
         REQUIRE(!keys.seen("REMOVE SECURITY"));
         const int before = other.unlocks;
+        const bool manual = !prompts[i] && !other.stolen;
         keys.press(VK_F3);
-        if (!prompts[i]) {
+        if (manual) {
             REQUIRE(other.unlocks == before && game.security.empty());
             game.vehicleService(Service::Security);
         }
@@ -3336,6 +3964,58 @@ static void vehicleSecurity() {
     REQUIRE(game.security.empty() && other.stolen && !other.starts);
 }
 
+static void crimeReports() {
+    auto game = start();
+    Keyboard keys(game);
+    scene.partnerHere = true;
+    game.profile.bothLeads = false;
+    scene.actors[3].model = scene.actors[4].model = 0x4141;
+    advance(game, 17);
+    auto& jason = scene.evidence[1];
+    auto& lucia = scene.evidence[2];
+    jason.robbery = jason.crime[0] = jason.crime[1] = true;
+    lucia.witnessMemory = lucia.otherFaction = true;
+    scene.evidence[3].reports = true;
+    keys.press(VK_F4);
+    REQUIRE(!jason.robbery && !jason.crime[0] && !jason.crime[1] && !lucia.witnessMemory);
+    REQUIRE(!scene.starClears && !scene.suppressed && !scene.setsCreated);
+    REQUIRE(lucia.otherFaction && scene.evidence[3].reports);
+
+    lucia.witness = 4;
+    jason.witness = 3;
+    jason.witnessMemory = lucia.witnessMemory = true;
+    keys.frame(300);
+    REQUIRE(keys.seen("CLEAR CRIME REPORTS") && !scene.stoppedReports);
+    keys.press(VK_F4);
+    REQUIRE(!jason.witness && !lucia.witness && !jason.witnessMemory && !lucia.witnessMemory);
+    REQUIRE(scene.stoppedReports == 2 && scene.setsCreated == 2 && scene.setsDestroyed == 2);
+    REQUIRE(!scene.starClears && !scene.suppressed && scene.maxStars == 5);
+    keys.frame(1300);
+    scene.incident = 22;
+    jason.reports = lucia.recognition = lucia.camera = true;
+    keys.frame(200);
+    REQUIRE(scene.deletedIncident == 22 && scene.aftermathDisabled == 22);
+    REQUIRE(!jason.reports && !lucia.recognition && !lucia.camera && !scene.suppressed);
+    keys.frame(1400);
+    REQUIRE(!game.police.finishAt && !keys.seen("F4"));
+    jason.camera = true;
+    keys.frame(300);
+    REQUIRE(jason.camera && keys.seen("F4") && keys.seen("CLEAR CRIME REPORTS"));
+    keys.press(VK_F4);
+    REQUIRE(!jason.camera && lucia.otherFaction && scene.evidence[3].reports);
+    keys.frame(2800);
+
+    scene.noItemSets = true;
+    jason.witness = 3;
+    keys.press(VK_F4);
+    keys.frame(2800);
+    REQUIRE(jason.witness && scene.setsCreated == scene.setsDestroyed && keys.seen("F4"));
+    REQUIRE(game.notice.find("still present") != std::string::npos);
+    scene.noItemSets = false;
+    keys.press(VK_F4);
+    REQUIRE(!jason.witness && scene.setsCreated == scene.setsDestroyed && !scene.witnessSet);
+}
+
 static void policeActions() {
     auto game = start();
     Keyboard keys(game);
@@ -3358,7 +4038,7 @@ static void policeActions() {
         if (!std::strcmp(scene.captions[i], "F3")) carY = scene.captionY[i];
         if (!std::strcmp(scene.captions[i], "F4")) policeY = scene.captionY[i];
     }
-    REQUIRE(carY > .75f && carY < .89f && policeY > .70f && carY - policeY > .03f);
+    REQUIRE(policeY > .44f && policeY < .5f && carY > .5f && carY < .56f && carY - policeY > .03f);
     keys.press(VK_F2);
     keys.press(VK_F4);
     REQUIRE(scene.stars == 6 && game.blocked && !scene.starClears);
@@ -3458,7 +4138,8 @@ static void partialLooks(const fs::path& folder) {
     REQUIRE(pedWornEquip({1}, reinterpret_cast<const uint8_t*>(&jacket)));
     game.selectFacialHair(Beard, 0);
     advance(game, 30);
-    game.capture(Jason, ClothingLock);
+    game.toggleLock(Jason, ClothingLock);
+    game.toggleLock(Jason, ClothingLock);
     look.shade = 25;
     look.size = 109;
     const auto other = look;
@@ -3470,42 +4151,49 @@ static void partialLooks(const fs::path& folder) {
     keys.press(VK_END);
     keys.clickLabel("Slot 12");
     keys.clickLabel("Load look");
-    auto expected = saved;
+    auto expected = other;
+    static_cast<Look&>(expected) = saved;
     expected.clothing = other.clothing;
-    expected.hold[ClothingLock] = false;
     REQUIRE(look == expected);
     advance(game, 60);
     REQUIRE(wearing(scene.actors[1], jacket.item) && !wearing(scene.actors[1], shirt.item));
     REQUIRE(wearing(scene.actors[1], 0xca49803a));
-    look = expected = other;
+    game.setPart(Jason, Head, 0x0001);
+    game.setPart(Jason, Hair, 0x0201);
+    game.setPart(Jason, Dye, 0x0301);
+    game.setPart(Jason, ToneSlot, 0x0101);
+    game.selectFacialHair(Beard, 0);
+    game.applyLook(Jason, BodyLock, true);
+    advance(game, 55);
+    game.toggleLock(Jason, HairLock);
+    game.toggleLock(Jason, FacialHairLock);
+    game.toggleLock(Jason, ClothingLock);
+    advance(game, 12);
+    expected = look;
+    REQUIRE(expected.hold[HairLock] && expected.hold[FacialHairLock] && expected.hold[ClothingLock]);
     keys.clickLabel("Face only");
     expected.parts[Head] = saved.parts[Head];
     expected.strength = saved.strength;
-    expected.hold[FaceLock] = true;
     REQUIRE(look == expected);
     keys.clickLabel("Skin tone only");
     expected.parts[ToneSlot] = saved.parts[ToneSlot];
     expected.shade = saved.shade;
-    expected.hold[ToneLock] = true;
     REQUIRE(look == expected);
     keys.clickLabel("Hair only");
     expected.parts[Hair] = saved.parts[Hair];
     expected.parts[Dye] = saved.parts[Dye];
-    expected.hold[HairLock] = true;
     REQUIRE(look == expected);
     keys.clickLabel("Facial hair only");
     expected.facialHair = saved.facialHair;
-    expected.hold[FacialHairLock] = true;
     REQUIRE(look == expected);
     keys.press(VK_TAB);
     keys.press('G', VK_CONTROL);
     keys.clickLabel("Body only");
     expected.shape = saved.shape;
     expected.size = saved.size;
-    expected.hold[BodyLock] = true;
     REQUIRE(look == expected);
     keys.clickLabel("Clothing only");
-    REQUIRE(look == saved);
+    REQUIRE(look == saved && look.hold == expected.hold);
     advance(game, 45);
     REQUIRE(wearing(scene.actors[1], shirt.item) && !wearing(scene.actors[1], jacket.item));
     REQUIRE(game.profile.savedLooks[Jason][11] == slot && Profile::read(game.path) == game.profile);
@@ -3532,7 +4220,7 @@ static void partialLooks(const fs::path& folder) {
     REQUIRE(next.profile.savedLooks[Jason][11] == slot);
     again.clickLabel("Delete slot");
     again.clickLabel("Confirm");
-    REQUIRE(!Profile::read(game.path).savedLooks[Jason][11] && next.profile.looks[Jason].hold[FacialHairLock]);
+    REQUIRE(!Profile::read(game.path).savedLooks[Jason][11] && !next.profile.looks[Jason].hold[FacialHairLock]);
     again.menu.unload();
 }
 
@@ -3557,7 +4245,7 @@ static void legacyLooks(const fs::path& folder) {
     for (const auto& slotsForLead : game.profile.savedLooks) {
         REQUIRE(slotsForLead[0] && slotsForLead[1] && !slotsForLead[2]);
         REQUIRE(slotsForLead[0]->look.clothing.empty() && slotsForLead[1]->look.clothing.size() == 1);
-        REQUIRE(slotsForLead[0]->look.hold[HairLock] && slotsForLead[1]->look.strength == 80);
+        REQUIRE(slotsForLead[0]->look.parts[Hair].item == 0x0208 && slotsForLead[1]->look.strength == 80);
         REQUIRE(!slotsForLead[1]->look.facialHair[Beard]);
     }
     REQUIRE(game.profile.bindings.at(VK_NUMPAD1) == "Jason.looks.1.look");
@@ -3571,7 +4259,7 @@ static void legacyLooks(const fs::path& folder) {
     Keyboard keys(game);
     keys.press(VK_NUMPAD1);
     advance(game, 40);
-    REQUIRE(look.hold[HairLock] && look.parts[Hair].item == 0x0208);
+    REQUIRE(!look.hold[HairLock] && look.parts[Hair].item == 0x0208);
     REQUIRE(look.hold[FacialHairLock] && look.facialHair == before.facialHair && wearing(scene.actors[1], 0xca49803a));
     keys.press(VK_NUMPAD2);
     REQUIRE(game.profile.looks[Lucia].clothing.size() == 1);
@@ -3618,6 +4306,11 @@ static void locationBanner(const fs::path& folder) {
         scene.memory = scene.length = 0;
     }
     game.path = folder / "location.ini";
+    for (auto mode : {OriginalBanners, OnEntry, Always}) {
+        std::ofstream(game.path) << "locationBanner=" << mode << '\n';
+        const auto legacy = Profile::read(game.path);
+        REQUIRE(legacy.locationBanner == mode && legacy.locationName == mode);
+    }
     scene.artwork = true;
     scene.district = 50;
     scene.areaTime = 2900;
@@ -3630,10 +4323,11 @@ static void locationBanner(const fs::path& folder) {
     REQUIRE(game.profile.locationBanner == OnEntry);
     advance(game, 12);
     REQUIRE(scene.logos == 1 && scene.lastBanner == 50 && !scene.pinned && !scene.nameRefreshes);
-    scene.district = 60;
+    scene.area = 60;
     scene.areaTime = 0;
     advance(game, 11);
-    REQUIRE(scene.logos == 1);
+    REQUIRE(scene.logos == 1 && !scene.nameRefreshes);
+    scene.area = 0;
     scene.district = 80;
     scene.discovered = false;
     scene.areaTime = 2850;
@@ -3653,13 +4347,33 @@ static void locationBanner(const fs::path& folder) {
     REQUIRE(Profile::read(game.path).locationBanner == Always && !scene.nameRefreshes);
     REQUIRE(scene.pinned && scene.lastCleared == brief && scene.districtMessage != brief);
     const auto first = scene.districtMessage;
+    scene.areaTime = 0;
+    advance(game, 40);
+    REQUIRE(scene.pinned && !scene.nameRefreshes && !scene.areaTime);
+    keys.clickLabel("Minimap location name");
+    advance(game, 3);
+    REQUIRE(scene.areaTime == 3000 && scene.nameRefreshes == 1 && scene.districtMessage == first);
+    scene.areaTime = 0;
+    advance(game, 40);
+    REQUIRE(!scene.areaTime && scene.pinned && scene.districtMessage == first);
+    scene.area = 60;
+    advance(game, 3);
+    REQUIRE(scene.areaTime == 3000 && scene.nameRefreshes == 2 && scene.districtMessage == first);
+    scene.area = 0;
+    scene.areaTime = 0;
+    advance(game, 3);
+    REQUIRE(scene.areaTime == 3000 && scene.nameRefreshes == 3 && scene.districtMessage == first);
+    const auto mixed = Profile::read(game.path);
+    REQUIRE(mixed.locationBanner == Always && mixed.locationName == OnEntry);
+    keys.clickLabel("Minimap location name");
+    REQUIRE(game.profile.locationName == Always);
     for (int i = 0; i < 100; ++i) {
         scene.areaTime -= 100;
         advance(game, 1);
         REQUIRE(scene.pinned && scene.districtMessage == first);
         REQUIRE(scene.areaTime > 0);
     }
-    REQUIRE(scene.nameRefreshes > 2 && scene.nameRefreshes < 20);
+    REQUIRE(scene.nameRefreshes > 3 && scene.nameRefreshes < 23);
     scene.saving = true;
     advance(game, 4);
     scene.saving = false;
@@ -3705,17 +4419,24 @@ static void locationBanner(const fs::path& folder) {
     REQUIRE(scene.pinned && scene.lastBanner == 20);
     keys.clickLabel("Location banner");
     REQUIRE(game.profile.locationBanner == OriginalBanners && !scene.districtMessage);
+    const auto total = scene.logos;
+    scene.areaTime = 0;
+    advance(game, 4);
+    REQUIRE(scene.areaTime > 0 && !scene.districtMessage && scene.logos == total);
+    keys.clickLabel("Minimap location name");
+    REQUIRE(game.profile.locationName == OriginalBanners);
     const auto reads = scene.districtReads;
     advance(game, 5);
     REQUIRE(scene.districtReads == reads);
+    keys.press(VK_UP);
     keys.press(VK_LEFT);
     advance(game, 2);
     REQUIRE(game.profile.locationBanner == Always);
     scene.hudAvailable = false;
     advance(game, 5);
-    REQUIRE(game.banner.unavailable && !scene.pinned && scene.districtReads <= reads + 5);
+    REQUIRE(game.location.unavailable && !scene.pinned && scene.districtReads <= reads + 5);
     keys.clickLabel("Location banner");
-    REQUIRE(!game.banner.unavailable && game.profile.locationBanner == OriginalBanners);
+    REQUIRE(!game.location.unavailable && game.profile.locationBanner == OriginalBanners);
     scene.hudAvailable = true;
     scene.areaTime = -1;
     const auto before = scene.logos;
@@ -3724,17 +4445,70 @@ static void locationBanner(const fs::path& folder) {
     REQUIRE(game.profile.locationBanner == OnEntry && scene.logos == before + 1 && scene.lastBanner == scene.district);
     scene.hudAvailable = false;
     advance(game, 3);
-    REQUIRE(game.banner.unavailable);
+    REQUIRE(game.location.unavailable);
     scene.hudAvailable = true;
     scene.player = 2;
     advance(game, 20);
-    REQUIRE(!game.banner.unavailable && scene.logos == before + 2);
+    REQUIRE(!game.location.unavailable && scene.logos == before + 2);
     keys.clickLabel("Location banner");
     advance(game, 3);
     REQUIRE(scene.pinned);
+    keys.clickLabel("Minimap location name");
+    REQUIRE(game.profile.locationName == OnEntry && scene.pinned);
     game.resetEffects();
-    REQUIRE(!scene.districtMessage && Profile::read(game.path).locationBanner == OriginalBanners);
+    const auto cleared = Profile::read(game.path);
+    REQUIRE(!scene.districtMessage && cleared.locationBanner == OriginalBanners && cleared.locationName == OriginalBanners);
     keys.menu.unload();
+}
+
+static void locationModes(const fs::path& folder) {
+    const auto path = folder / "location-modes.ini";
+    for (auto banner : {OriginalBanners, OnEntry, Always}) {
+        for (auto name : {OriginalBanners, OnEntry, Always}) {
+            auto game = start();
+            game.profile.locationBanner = banner;
+            game.profile.locationName = name;
+            REQUIRE(game.profile.write(path));
+            game.profile = Profile::read(path);
+            REQUIRE(game.profile.locationBanner == banner && game.profile.locationName == name);
+            scene.district = 50;
+            scene.area = 51;
+            scene.areaTime = -1;
+            advance(game, 5);
+            REQUIRE(scene.logos == (banner != OriginalBanners) && scene.pinned == (banner == Always));
+            REQUIRE((scene.areaTime > 0) == (name != OriginalBanners));
+            const auto first = scene.districtMessage;
+            scene.areaTime = 0;
+            advance(game, 40);
+            REQUIRE((scene.areaTime > 0) == (name == Always));
+            scene.area = 52;
+            scene.areaTime = 0;
+            advance(game, 3);
+            REQUIRE((scene.areaTime > 0) == (name != OriginalBanners) && scene.districtMessage == first);
+            scene.district = 60;
+            scene.areaTime = 0;
+            advance(game, 5);
+            REQUIRE((scene.districtMessage != first) == (banner != OriginalBanners));
+            REQUIRE((scene.areaTime > 0) == (name == Always));
+            scene.district = 50;
+            scene.area = 51;
+            scene.areaTime = 5000;
+            advance(game, 5);
+            REQUIRE(scene.areaTime == 5000 && scene.logos == (banner == OriginalBanners ? 0 : 3));
+        }
+    }
+    auto game = start();
+    game.profile.locationBanner = game.profile.locationName = Always;
+    scene.district = 50;
+    scene.areaTime = 700;
+    scene.bannerAllowed = false;
+    advance(game, 1);
+    scene.areaTime -= 100;
+    advance(game, 1);
+    REQUIRE(scene.areaTime > 700 && !scene.districtMessage);
+    scene.bannerAllowed = true;
+    advance(game, 12);
+    REQUIRE(scene.pinned);
 }
 
 static void modShop() {
@@ -3895,7 +4669,8 @@ static void barber(const fs::path& folder) {
     keys.press(VK_ESCAPE);
     keys.clickLabel("Restore original");
     advance(game, 55);
-    REQUIRE(wearing(actor, original.item) && wearing(actor, tint.item) && !look.hold[FacialHairLock]);
+    REQUIRE(wearing(actor, original.item) && wearing(actor, tint.item) && look.hold[FacialHairLock]);
+    keys.clickLabel("Lock facial hair");
     REQUIRE(!wearing(actor, 0x5b204000) && !wearing(actor, 0x37c7ec24) && wearing(actor, brows.item));
     scene.declineEquip = true;
     game.selectFacialHair(Beard, 0x673142a6);
@@ -3992,6 +4767,31 @@ static void bulletMultiplier(const fs::path& folder) {
     REQUIRE(saved.bulletMultiplier == 10 && saved.effect == Fire);
 
     for (int count = 1; count <= 10; ++count) {
+        game = start();
+        game.profile.ammo = true;
+        game.profile.bulletMultiplier = count;
+        game.profile.delay = 2000;
+        game.profile.distance = 100;
+        scene.ammo = {0x5DD5E66D, 30, 29, 95};
+        scene.ammoCapacity = 150;
+        scene.range = 2.f;
+        scene.shooting = true;
+        for (int burst = 1; burst <= 5; ++burst) {
+            advance(game, 3, 20);
+            REQUIRE(scene.roundsFired == burst * (count - 1));
+            REQUIRE(!scene.booms && !scene.removed && !scene.spawned && scene.ammo.rounds == 30 - burst);
+            if (count > 1) {
+                REQUIRE(scene.firedWeapon == scene.ammo.weapon && scene.roundDamage == 20 && scene.shooter == game.player);
+                REQUIRE(scene.bulletStart.y < scene.range && scene.bulletEnd.y > scene.range);
+            }
+            --scene.ammo.rounds;
+        }
+        game.resetEffects();
+        advance(game, 3);
+        REQUIRE(game.profile.bulletMultiplier == 1 && scene.roundsFired == 5 * (count - 1));
+    }
+
+    for (int count = 1; count <= 10; ++count) {
         for (auto [effect, kind] : {std::pair{Fire, 2}, {Blast, 0}, {Water, 10}, {Firework, 21}, {Airstrike, 0}}) {
             game = start();
             game.profile.effect = effect;
@@ -4020,11 +4820,29 @@ static void bulletMultiplier(const fs::path& folder) {
     }
 
     game = start();
-    game.profile.bulletMultiplier = 10;
+    game.profile.bulletMultiplier = 3;
+    scene.ammo = {0x01B42DD9, 30, 20, 60};
+    scene.hiddenGun = scene.shooting = true;
+    for (int shot = 1; shot <= 4; ++shot) {
+        for (float age : {0.f, .02f, .04f, .06f}) {
+            scene.shotAge = age;
+            advance(game, 1, 20);
+            REQUIRE(scene.roundsFired == 2 * shot && !scene.booms);
+        }
+    }
+    scene.hiddenGun = false;
+    advance(game, 2, 20);
+    REQUIRE(scene.roundsFired == 8);
+    --scene.ammo.rounds;
+    advance(game, 2, 20);
+    REQUIRE(scene.roundsFired == 10);
+
+    game = start();
     scene.ammo = {0x362C337E, 30, 29, 100};
     scene.shooting = true;
     advance(game, 20);
     REQUIRE(!scene.booms && !scene.roundsFired && !scene.spawned);
+    game.profile.bulletMultiplier = 10;
     game.profile.effect = DeletePeople;
     scene.actors[3].model = 0x1542;
     scene.target = {3};
@@ -4407,8 +5225,9 @@ static void features() {
     advance(game, 60);
     REQUIRE(!scene.equips && !scene.removes && wearing(scene.actors[2], 2));
     REQUIRE(game.appearance.feedback[Lucia][FaceLock] == "Renderer unavailable");
-    game.capture(Lucia, FaceLock);
-    REQUIRE(game.profile.looks[Lucia].donor == 0xc109b0fcfa934ae2ULL);
+    game.toggleLock(Lucia, FaceLock);
+    game.toggleLock(Lucia, FaceLock);
+    REQUIRE(!game.profile.looks[Lucia].donor && game.profile.looks[Lucia].parts[Head].item == 2);
     game.setPart(Lucia, Head, leadHeads[Lucia]);
     advance(game, 60);
     REQUIRE(!game.profile.looks[Lucia].donor && wearing(scene.actors[2], leadHeads[Lucia]));
@@ -4471,18 +5290,22 @@ int main(int argc, char** argv) {
         else {
             bool matched = false;
             for (const auto& [name, run] : std::map<std::string, std::function<void()>>{
-                {"clothing_slots", [&] { clothingSlots(folder); }}, {"wardrobe_removal", wardrobeRemoval}, {"take_off_outfit", takeOffOutfit},
+                {"clothing_slots", [&] { clothingSlots(folder); }}, {"found_accessories", [&] { foundAccessories(folder); }},
+                {"wardrobe_removal", wardrobeRemoval}, {"take_off_outfit", takeOffOutfit},
                 {"personal_vehicles", personalVehicles}, {"partner_heat", partnerHeat},
-                {"wanted_locks", [&] { wantedLocks(folder); }}, {"shared_effects", [&] { sharedEffects(folder); }},
+                {"wanted_locks", [&] { wantedLocks(folder); }}, {"shared_effects", [&] { sharedEffects(folder); }}, {"training", trainingLevels},
                 {"screenshot_keys", screenshotKeys}, {"keyboard_messages", keyboardMessages},
                 {"inventory", [&] { inventoryActions(folder); }}, {"inventory_removal", inventoryRemoval},
                 {"travel_directions", travelDirections}, {"travel_landing", travelLanding}, {"saved_locations", [&] { savedTravel(folder); }},
                 {"repeated", [&] { repeatedScenes(folder, false); }}, {"repeated_clothing", [&] { repeatedScenes(folder, true); }},
+                {"live_locks", [&] { liveLocks(folder); }},
                 {"whole_looks", [&] { wholeLooks(folder); }}, {"body_presets", [&] { bodyPresets(folder); }},
+                {"character_bodies", [&] { characterBodies(folder); }},
                 {"player_size", playerSize}, {"reset_effects", [&] { resetEffects(folder); }}, {"submenu_arrows", submenuArrows},
                 {"camera_recovery", [&] { cameraRecovery(folder); }}, {"vignette", [&] { vignetteRemoval(folder); }},
                 {"profiles", [&] { persistence(folder); }}, {"appearance", [&] { appearance(folder); }},
-                {"player_world", metersAndWorld}, {"economy_wardrobe", moneyAndWardrobe}, {"balances", [&] { balances(folder); }},
+                {"player_world", metersAndWorld}, {"reserve_ammo", reserveAmmo}, {"rifle_throwable_ammo", rifleAndThrowableAmmo},
+                {"parachute", [&] { parachutePolicy(folder); }}, {"economy_wardrobe", moneyAndWardrobe}, {"balances", [&] { balances(folder); }},
                 {"menu", [&] { controls(folder); }},
                 {"menu_position", [&] { menuPosition(folder); }}, {"menu_artwork", menuArtwork}, {"mouse", mouseControls},
                 {"camera_mouse", [] {
@@ -4491,8 +5314,9 @@ int main(int argc, char** argv) {
                 {"vehicle_actions", vehicleActions}, {"vehicle_targeting", vehicleTargeting},
                 {"event_vehicles", eventVehicles}, {"auto_nitrous", [&] { autoNitrous(folder); }},
                 {"vehicle_prompts", vehiclePrompts}, {"hud_prompts", hudPrompts}, {"vehicle_security", vehicleSecurity}, {"police_actions", policeActions},
+                {"crime_reports", crimeReports},
                 {"partial_looks", [&] { partialLooks(folder); }}, {"legacy_looks", [&] { legacyLooks(folder); }},
-                {"mod_shop", modShop}, {"location_banner", [&] { locationBanner(folder); }},
+                {"mod_shop", modShop}, {"location_banner", [&] { locationBanner(folder); }}, {"location_modes", [&] { locationModes(folder); }},
                 {"barber", [&] { barber(folder); }},
                 {"streaming", lateModel}, {"hair", learnHair}, {"fun_bullets", shotEffects}, {"bullet_multiplier", [&] { bulletMultiplier(folder); }},
                 {"face", features}, {"contours", contours}, {"complexion", complexion}

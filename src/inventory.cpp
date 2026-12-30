@@ -109,7 +109,7 @@ struct Storage {
 };
 }
 
-void Runtime::changeInventory(const Job& job) {
+void Runtime::changeInventory(const Job& job, bool maintainParachute) {
     const bool weapon = job.type == JobType::GiveWeapon || job.type == JobType::RemoveWeapon;
     const bool armor = job.type == JobType::WearArmor || job.type == JobType::RemoveArmor;
     const bool remove = job.type == JobType::RemoveWeapon || job.type == JobType::RemoveItem || job.type == JobType::RemoveArmor;
@@ -117,11 +117,16 @@ void Runtime::changeInventory(const Job& job) {
     const auto list = weapon ? catalog::weapons : catalog::items;
     const auto choice = std::ranges::find(list, key, &Choice::key);
     if (!armor && choice == list.end()) return;
+    if (!maintainParachute && key == parachuteItem && profile.parachute != StoryParachute)
+        return tell("Set Player > Parachute to Story for manual changes.");
     if (closet.running) return tell("Stop wardrobe changes before editing inventory.");
+    const int mode = profile.parachute;
+    if (maintainParachute) nextParachute = now + 15000;
     const std::string name = armor ? "Body armor" : choice->name;
     const auto revision = inventoryRevision;
     const auto active = [&] {
-        return inventoryRevision == revision && ready && !saving && player == job.actor && lead == job.lead;
+        return inventoryRevision == revision && ready && !saving && player == job.actor && lead == job.lead &&
+            (!maintainParachute || (roaming && profile.parachute == mode));
     };
     if (job.type == JobType::GiveWeapon) {
         const bool received = giveWeapon(job.actor, key) != FALSE;
@@ -150,7 +155,11 @@ void Runtime::changeInventory(const Job& job) {
             } else if (result == 3) continue;
             for (int frame = 0; frame < 45; ++frame) {
                 const int count = itemCount(job.actor, key);
-                if (count > before) return tell(std::format("{} +{} / Now carrying {}", name, count - before, count));
+                if (count > before) {
+                    if (maintainParachute) nextParachute = now + 500;
+                    else tell(std::format("{} +{} / Now carrying {}", name, count - before, count));
+                    return;
+                }
                 scriptWait(0);
                 if (!active()) return;
             }
@@ -195,6 +204,7 @@ void Runtime::changeInventory(const Job& job) {
         } else {
             uint64_t left = weapon ? 1 : record->quantity;
             while (left) {
+                if (maintainParachute && (PED::GET_PED_PARACHUTE_STATE(job.actor) >= 0 || ENTITY::IS_ENTITY_IN_AIR(job.actor))) return;
                 WEAPON::_REMOVE_WEAPON_FROM_PED_BY_GUID(job.actor, guid, 0x8f86de4f);
                 const auto submitted = left;
                 for (int frame = 0; frame < 60; ++frame) {
@@ -216,8 +226,11 @@ void Runtime::changeInventory(const Job& job) {
                 if (left == submitted || weapon) break;
             }
             const int count = itemCount(job.actor, key);
-            if (count >= 0 && count < before)
-                return tell(std::format("{} removed {} / {} left", name, before - count, count));
+            if (count >= 0 && count < before) {
+                if (maintainParachute) nextParachute = now + 500;
+                else tell(std::format("{} removed {} / {} left", name, before - count, count));
+                return;
+            }
             return tell("Removal not confirmed for " + name + ".");
         }
     }
@@ -469,7 +482,8 @@ void Runtime::startWardrobe(WardrobeAction action) {
         if (action == WardrobeAction::Salon && !item.salon) continue;
         if (seen.insert(item.item).second) closet.items.push_back(item.item);
     }
-    if (closet.items.empty()) return tell("You already have all matching pieces.");
+    if (closet.items.empty()) return tell(action == WardrobeAction::Salon ? "You already have all matching styles." :
+        "Wardrobe complete. Open Found accessories for hats and glasses.");
     closet.running = true;
     closet.result = "Starting";
     tell(std::format("{} / {} new items queued.", names[lead], closet.items.size()));

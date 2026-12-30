@@ -12,6 +12,7 @@ namespace victory {
 namespace {
 constexpr int mapWidth = (3800 + 10500) / 25 + 1;
 constexpr int mapHeight = (9600 + 8700) / 25 + 1;
+constexpr int infiniteStamina = 540;
 constexpr const wchar_t* edgeSettings[] = {L"LARP_VIGNETTE", L"LARP_DARK_EDGES", L"LARP_AIM_VIGNETTE"};
 }
 
@@ -78,9 +79,11 @@ void Runtime::commit() {
 
 void Runtime::cancelActions() {
     ++inventoryRevision;
+    nextParachute = 0;
     jobs.clear();
     closet.running = false;
     modShop = {};
+    training = {};
     gradeAt = 0;
     funds[Pocket] = {};
     for (auto& account : funds) account.queued = account.requested = false;
@@ -91,11 +94,14 @@ void Runtime::cancelActions() {
 void Runtime::resetEffects() {
     if (!ready || saving) return tell("Wait for free roam and for saving to finish.");
     static_cast<Toggles&>(profile) = {};
+    if (suppressVignette) suppressVignette(false);
     profile.wantedLock = WantedOff;
     profile.relationship = bondPaused = false;
     profile.professional.fill(false);
     profile.effect = Normal;
-    profile.locationBanner = OriginalBanners;
+    profile.bulletMultiplier = 1;
+    profile.locationBanner = profile.locationName = OriginalBanners;
+    profile.parachute = StoryParachute;
     profile.clock = Story;
     if (profile.weather) chooseWeather(0);
     for (auto& wallet : profile.cash) wallet.hold = wallet.restore = false;
@@ -107,7 +113,6 @@ void Runtime::resetEffects() {
     closet.result.clear();
     reveal = -1;
     appearance.requested = {};
-    appearance.restoring = {};
     appearance.feedback = {};
     watchLooks = false;
     for (int who = 0; who < Leads; ++who) {
@@ -120,7 +125,7 @@ void Runtime::resetEffects() {
     updateDonors(true);
     dirty = true;
     commit();
-    if (!dirty || path.empty()) tell(vignetteRemoved ? "Locks released. Restart the game to restore screen edges." :
+    if (!dirty || path.empty()) tell(vignetteRemovedAtLaunch ? "Locks released. Restart the game to restore screen edges." :
         "All effects off and locks released. Saved looks and shortcuts kept.");
 }
 
@@ -130,7 +135,8 @@ void Runtime::tick(uint64_t milliseconds) {
     if (!supported) {
         supported = getGameVersion() == gameVersion;
         if (!supported) return;
-        vignetteRemoved = std::ranges::all_of(edgeSettings, [](const wchar_t* key) {
+        if (suppressVignette) suppressVignette(profile.noVignette);
+        else vignetteRemovedAtLaunch = std::ranges::all_of(edgeSettings, [](const wchar_t* key) {
             wchar_t value[2];
             return GetEnvironmentVariableW(key, value, 2) == 1 && value[0] == L'0';
         });
@@ -144,6 +150,7 @@ void Runtime::tick(uint64_t milliseconds) {
     if (loadingSave && !loading) readyAt = now + 850;
     loadingSave = loading;
     if (newSave) {
+        appearance.requested = {};
         funds = {};
         walletRestored = {};
         checkingRestored = false;
@@ -184,7 +191,7 @@ void Runtime::tick(uint64_t milliseconds) {
         if (!effects.actor.valid()) continue;
         meters(effects);
         auto& shot = cannons[index];
-        const bool shooting = playing && profile.effect != Normal && PED::IS_PED_SHOOTING(effects.actor);
+        const bool shooting = playing && (profile.effect != Normal || profile.bulletMultiplier > 1) && PED::IS_PED_SHOOTING(effects.actor);
         if (playing && profile.effect == Cannon && !shot.fired && !shot.canceled) {
             const bool armed = WEAPON::IS_PED_ARMED(effects.actor, 4) && (index == lead || PED::GET_CURRENT_TARGET_FOR_PED(effects.actor).valid());
             if (!shot.count && (shooting || armed)) {
@@ -195,8 +202,7 @@ void Runtime::tick(uint64_t milliseconds) {
                 std::ranges::sample(catalog::allVehicles | std::views::transform(&Choice::key), selection.begin(), shot.count, random);
             } else if (shot.count && !shooting && !armed) shot.cancel();
         }
-        if (!shooting) effects.firing = false;
-        else if (now >= effects.nextShot) funBullet(effects, shot);
+        updateWeapons(effects, shot, shooting);
         if (shot.fired && shot.finished == shot.count) launchVehicles(shot);
     }
     if (saving) return;
@@ -221,6 +227,16 @@ void Runtime::runJob() {
         if (watchLooks && !CAM::IS_SCREEN_FADED_OUT()) maintainLook();
         return;
     }
+    const bool maintainParachute = profile.parachute != StoryParachute && jobs.empty() && roaming &&
+        !closet.running && !modShop.running && now >= nextParachute;
+    if (maintainParachute) {
+        nextParachute = now + 500;
+        const int count = itemCount(player, parachuteItem);
+        if (profile.parachute == KeepParachute && count == 0 && PED::GET_PED_PARACHUTE_STATE(player) <= 0)
+            enqueue(JobType::GiveItem, parachuteItem);
+        if (profile.parachute == NoParachute && count > 0 && PED::GET_PED_PARACHUTE_STATE(player) < 0 && !ENTITY::IS_ENTITY_IN_AIR(player))
+            enqueue(JobType::RemoveItem, parachuteItem);
+    }
     if (!jobs.empty()) {
         const Job job = jobs.front();
         jobs.pop_front();
@@ -234,13 +250,16 @@ void Runtime::runJob() {
         case JobType::WearArmor:
         case JobType::RemoveArmor:
             inventoryBusy = true;
-            changeInventory(job);
+            changeInventory(job, maintainParachute);
             inventoryBusy = false;
             break;
         case JobType::TakeOffOutfit:
-            if (closet.running) return tell("Stop wardrobe changes before taking off the outfit.");
+        case JobType::Headwear:
+        case JobType::Eyewear:
+            if (closet.running) return tell("Finish or stop the wardrobe changes first.");
             inventoryBusy = true;
-            takeOffOutfit();
+            if (job.type == JobType::TakeOffOutfit) takeOffOutfit();
+            else changeAccessory(job);
             inventoryBusy = false;
             break;
         case JobType::Money: pay(job); break;
@@ -253,7 +272,8 @@ void Runtime::runJob() {
 }
 
 void Runtime::releaseAssists(bool all) {
-    if (all || (banner.message && !roaming && !saving)) banner.reset();
+    if (all) location.reset();
+    else if (location.message && !roaming && !saving) location.reset(LocationPart::Banner);
     for (auto& car : launchedVehicles)
         if (ENTITY::DOES_ENTITY_EXIST(car)) ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&car));
     launchedVehicles.clear();
@@ -301,6 +321,20 @@ void Runtime::releaseAssists(bool all) {
         if (effects.air && (changed || !profile.air)) {
             if (leadFor(effects.actor) == who) PED::SET_PED_CONFIG_FLAG(effects.actor, 211, TRUE);
             effects.air = false;
+        }
+        if ((effects.staminaFlag || effects.depletion > 0.f) && (changed || !profile.stamina)) {
+            if (leadFor(effects.actor) == who) {
+                if (effects.staminaFlag) PED::SET_PED_CONFIG_FLAG(effects.actor, infiniteStamina, FALSE);
+                if (effects.depletion > 0.f && PED::_GET_STAMINA_DEPLETION_MULTIPLIER(effects.actor) == 0.f)
+                    PED::_SET_STAMINA_DEPLETION_MULTIPLIER(effects.actor, effects.depletion);
+            }
+            effects.staminaFlag = false;
+            effects.depletion = 0.f;
+        }
+        if (effects.infiniteAmmo && (changed || !profile.ammo)) {
+            if (leadFor(effects.actor) == who) WEAPON::_0xB97496400434A90C(effects.actor, FALSE);
+            effects.infiniteAmmo = false;
+            effects.nextAmmo = 0;
         }
         auto& shot = cannons[who];
         if (shot.count && !shot.canceled && (changed || !playing || profile.effect != Cannon ||
@@ -361,27 +395,27 @@ void Runtime::meters(PlayerEffects& effects) {
         if (current > 0 && maximum > current)
             ENTITY::SET_ENTITY_HEALTH(actor, maximum, Entity{}, FALSE, FALSE);
     }
+    if (profile.stamina) {
+        if (!PED::GET_PED_CONFIG_FLAG(actor, infiniteStamina)) {
+            PED::SET_PED_CONFIG_FLAG(actor, infiniteStamina, TRUE);
+            effects.staminaFlag = true;
+        }
+        const float depletion = PED::_GET_STAMINA_DEPLETION_MULTIPLIER(actor);
+        if (depletion > 0.f) {
+            effects.depletion = depletion;
+            PED::_SET_STAMINA_DEPLETION_MULTIPLIER(actor, 0.f);
+        }
+        const float maximum = PED::_GET_PED_MAX_STAMINA(actor);
+        if (maximum > PED::_GET_PED_STAMINA(actor)) PED::_RESTORE_PED_STAMINA(actor, maximum);
+    }
     if (now >= effects.nextMeter) {
         effects.nextMeter = now + 75;
         if (profile.air && PED::GET_PED_CONFIG_FLAG(actor, 211)) {
             PED::SET_PED_CONFIG_FLAG(actor, 211, FALSE);
             effects.air = true;
         }
-        if (profile.stamina) PED::_RESTORE_PED_STAMINA(actor, 100.f);
         if (profile.focus && PLAYER::IS_SPECIAL_ABILITY_ENABLED(actor, 0))
             PLAYER::VI_CHARGE_SPECIAL_ABILITY(actor, 0, 100.f, TRUE, FALSE);
-    }
-    if (profile.ammo && now >= effects.nextAmmo) {
-        effects.nextAmmo = now + 200;
-        VhAmmo ammo[32]{};
-        const int n = pedAmmo(actor, ammo, 32);
-        for (int i = 0; i < n && i < 32; ++i) {
-            const auto& gun = ammo[i];
-            if (!gun.weapon || gun.magazineSize <= 0 || gun.magazineSize > 1000 ||
-                gun.rounds < 0 || gun.rounds > gun.magazineSize || gun.total < gun.rounds) continue;
-            if (gun.total - gun.rounds < gun.magazineSize * 2)
-                pedAmmoSet(actor, gun.weapon, gun.rounds, gun.rounds + gun.magazineSize * 4);
-        }
     }
 }
 
@@ -454,34 +488,46 @@ void Runtime::chooseWeather(Key id) {
     dirty = true;
 }
 
-void LocationBanner::reset() {
-    if (message) TASK::VI_CLEAR_HUD_MESSAGE(0, message);
-    *this = {};
+void LocationHud::reset(LocationPart part) {
+    if (part != LocationPart::Name) {
+        if (message) TASK::VI_CLEAR_HUD_MESSAGE(0, message);
+        message = previousDistrict = 0;
+        nextBanner = 0;
+    }
+    if (part != LocationPart::Banner) previousArea = 0;
+    if (part == LocationPart::Both) base = 0;
+    next = 0;
+    unavailable = false;
 }
 
 void Runtime::world() {
-    if (profile.locationBanner != OriginalBanners && roaming && !banner.unavailable && now >= banner.next) {
-        const bool hold = profile.locationBanner == Always;
-        banner.next = now + 100;
+    const int bannerMode = now >= location.nextBanner ? profile.locationBanner : OriginalBanners;
+    const int nameMode = profile.locationName;
+    if ((bannerMode || nameMode) && roaming && !location.unavailable && now >= location.next) {
         District here;
-        if (!banner.poll(here, hold)) {
-            banner.reset();
-            banner.unavailable = true;
-        } else if (hold && banner.message && (here.key != banner.previous || !here.showing || here.occupied)) {
-            banner.reset();
-        } else if (here.key) {
-            const bool revisit = here.key != banner.previous && here.discovered &&
-                ((!banner.previous && here.nameTime < 0) || (here.nameTime >= 2200 && here.nameTime >= banner.nameTime));
-            if (hold ? here.name && !here.occupied && !banner.message : revisit) {
-                banner.unavailable = !banner.show(here, hold);
-                if (hold) banner.next = now + (banner.message ? 250 : 1000);
+        bool available = location.poll(here, bannerMode);
+        if (available) {
+            const bool changed = bannerMode && here.key != location.previousDistrict;
+            if (location.message && (changed || (bannerMode == Always && (!here.showing || here.occupied))))
+                location.reset(LocationPart::Banner);
+            const bool revisit = bannerMode == OnEntry && changed && here.discovered;
+            const bool post = here.key && here.name && !here.occupied && (revisit || (bannerMode == Always && !location.message));
+            int nameDuration = 0;
+            if (here.area) {
+                if (nameMode == OnEntry && here.area != location.previousArea && here.nameTime < 3000) nameDuration = 3000;
+                if (nameMode == Always && here.nameTime < 650) nameDuration = 1100;
             }
-            banner.previous = here.key;
-            banner.nameTime = here.nameTime;
+            if (post || nameDuration) available = location.show(here, post ? bannerMode : OriginalBanners, nameDuration);
+            location.next = now + 100;
+            if (post && bannerMode == Always) location.nextBanner = now + (location.message ? 250 : 1000);
+            if (bannerMode) location.previousDistrict = here.key;
+            location.previousArea = here.area;
         }
-        if (banner.unavailable) {
-            logLine("[PengBoy] Location HUD unavailable. Using the game's normal banners.");
-            tell("Location banner unavailable on this build.");
+        if (!available) {
+            location.reset();
+            location.unavailable = true;
+            logLine("[PengBoy] Location HUD unavailable. Using the game's normal notices.");
+            tell("Location controls unavailable on this build.");
         }
     }
     if (profile.clock != Story && now >= nextTime && (profile.clock != Local || storyAllowsAssists())) {
@@ -511,27 +557,84 @@ void Runtime::world() {
     }
 }
 
-void Runtime::funBullet(PlayerEffects& effects, CannonShot& shot) {
+namespace {
+void restockWeapon(Ped actor, Key weapon, bool equipped, const VhAmmo* record) {
+    Key type = 0;
+    if (equipped) {
+        const auto object = WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(actor, 0);
+        if (object.valid()) type = WEAPON::_GET_CURRENT_PED_WEAPON_AMMO_TYPE(actor, object);
+    }
+    if (!type) type = WEAPON::GET_PED_AMMO_TYPE_FROM_WEAPON(actor, weapon);
+    if (!type) type = WEAPON::_GET_AMMO_RECOMMENDED_TYPE_FOR_WEAPON(weapon);
+    const bool magazine = record && record->magazineSize > 0 && record->magazineSize <= 1000;
+    if (!type && !magazine) return;
+
+    alignas(16) int capacity[4]{};
+    WEAPON::GET_MAX_AMMO(actor, reinterpret_cast<Any>(capacity), weapon);
+    int target = capacity[0];
+    if (target <= 0) {
+        if (magazine) target = record->rounds + record->magazineSize * 4;
+        else if (WEAPON::_IS_WEAPON_THROWABLE(weapon)) target = 4;
+        else target = WEAPON::GET_MAX_AMMO_IN_CLIP(actor, weapon) * 4;
+    }
+    if (target <= 0 || target > 100000) return;
+    if (record && record->rounds >= 0 && record->total >= record->rounds && record->total < target)
+        pedAmmoSet(actor, weapon, record->rounds, target);
+    if (type && WEAPON::GET_PED_AMMO_BY_TYPE(actor, type) < target)
+        WEAPON::SET_PED_AMMO_BY_TYPE(actor, type, target, 0);
+}
+}
+
+void Runtime::updateWeapons(PlayerEffects& effects, CannonShot& shot, bool shooting) {
+    if (!shooting) effects.firing = false;
+    const bool fired = shooting && (profile.effect == Normal || now >= effects.nextShot);
+    const bool refill = profile.ammo && now >= effects.nextAmmo;
+    if (!refill && !fired) return;
+
     const auto shooter = effects.actor;
     alignas(16) uint64_t current[2]{};
     WEAPON::GET_CURRENT_PED_WEAPON(shooter, reinterpret_cast<Any>(current), 0, FALSE);
     const auto weapon = static_cast<Key>(current[0]);
     VhAmmo ammo[32]{};
-    const int ammoCount = pedAmmo(shooter, ammo, 32);
-    int rounds = -1;
-    for (int i = 0; i < ammoCount && i < 32; ++i) {
-        if (ammo[i].weapon == weapon && ammo[i].magazineSize > 0) {
-            rounds = ammo[i].rounds;
-            break;
+    constexpr int capacity = static_cast<int>(std::size(ammo));
+    const int count = std::clamp(pedAmmo(shooter, ammo, capacity), 0, capacity);
+    const std::span<const VhAmmo> carried(ammo, count);
+    const auto equipped = std::ranges::find(carried, weapon, &VhAmmo::weapon);
+    if (refill) {
+        effects.nextAmmo = now + 200;
+        if (!_UNNAMED::_0xBA8D5AFA8221D032(shooter)) {
+            WEAPON::_0xB97496400434A90C(shooter, TRUE);
+            effects.infiniteAmmo = _UNNAMED::_0xBA8D5AFA8221D032(shooter) != FALSE;
+        }
+        if (weapon) restockWeapon(shooter, weapon, true, equipped == carried.end() ? nullptr : &*equipped);
+        for (const auto& gun : carried) {
+            if (gun.weapon && gun.weapon != weapon) restockWeapon(shooter, gun.weapon, false, &gun);
+        }
+        for (const auto& item : catalog::weapons) {
+            if (std::string_view(item.group) != "Thrown" || item.key == weapon) continue;
+            const auto key = static_cast<Key>(item.key);
+            if (std::ranges::find(carried, key, &VhAmmo::weapon) == carried.end() && WEAPON::IS_PED_CARRYING_WEAPON(shooter, key))
+                restockWeapon(shooter, key, false, nullptr);
         }
     }
-    const bool repeat = effects.firing && effects.weapon == weapon && (rounds < 0 || rounds >= effects.rounds);
+    if (!fired) return;
+    const int rounds = equipped != carried.end() && equipped->magazineSize > 0 ? equipped->rounds : -1;
+    const float age = rounds < 0 ? PED::TIME_SINCE_PED_LAST_SHOT(shooter) : 0.f;
+    const bool nextRound = rounds < 0 ? age < effects.shotAge : rounds < effects.rounds;
+    const bool repeat = effects.firing && effects.weapon == weapon && !nextRound;
     effects.weapon = weapon;
     effects.rounds = rounds;
+    effects.shotAge = age;
     effects.firing = true;
-    if (repeat) return;
+    if (!repeat) funBullet(effects, shot);
+}
 
+void Runtime::funBullet(PlayerEffects& effects, CannonShot& shot) {
+    const auto shooter = effects.actor;
+    const auto weapon = effects.weapon;
+    const bool plain = profile.effect == Normal;
     const bool cannon = profile.effect == Cannon;
+    if (plain && (!weapon || WEAPON::_IS_WEAPON_THROWABLE(weapon))) return;
     if (cannon && (!shot.count || shot.canceled || shot.fired)) return;
     Vector3 from{}, direction{};
     float reach = 1000.f;
@@ -549,7 +652,7 @@ void Runtime::funBullet(PlayerEffects& effects, CannonShot& shot) {
         const auto aim = ENTITY::GET_ENTITY_COORDS(enemy, TRUE);
         const float x = aim.x - from.x, y = aim.y - from.y, z = aim.z - from.z;
         const float distance = std::hypot(x, y, z);
-        if (!(distance > (cannon ? 0.f : profile.distance) && distance < 1000.f)) return;
+        if (!(distance > (cannon || plain ? 0.f : profile.distance) && distance < 1000.f)) return;
         direction = {x / distance, y / distance, z / distance};
         reach = distance + 1.f;
     }
@@ -572,7 +675,7 @@ void Runtime::funBullet(PlayerEffects& effects, CannonShot& shot) {
             (shot.target.z - shot.origin.z) * direction.z;
         if (!(ahead > .01f)) shot.target = to;
         shot.fired = true;
-    } else {
+    } else if (!plain) {
         if (!landed) return;
         const auto p = ENTITY::GET_ENTITY_COORDS(player, TRUE);
         const auto distance = std::hypot(hit.x - p.x, hit.y - p.y, hit.z - p.z);
@@ -581,6 +684,7 @@ void Runtime::funBullet(PlayerEffects& effects, CannonShot& shot) {
         if (shooter != player && (target == player || target == shooter ||
             std::hypot(hit.x - from.x, hit.y - from.y, hit.z - from.z) <= safe)) return;
     }
+    if (plain && shooter != player && (target == player || target == shooter)) return;
     if (profile.effect == DeletePeople) {
         if (!target.valid() || target == player || !ENTITY::DOES_ENTITY_EXIST(target) ||
             !ENTITY::IS_ENTITY_A_PED(target) || PED::IS_PED_A_PLAYER(target) ||
@@ -590,13 +694,14 @@ void Runtime::funBullet(PlayerEffects& effects, CannonShot& shot) {
     }
     const int shots = profile.bulletMultiplier;
     if (shots > 1 && weapon) {
-        const Vector3 start = !landed ? shot.origin : Vector3{hit.x - direction.x * .6f, hit.y - direction.y * .6f, hit.z - direction.z * .6f};
+        const Vector3 start = !landed ? (cannon ? shot.origin : from) : Vector3{hit.x - direction.x * .6f, hit.y - direction.y * .6f, hit.z - direction.z * .6f};
         const Vector3 end = !landed ? to : Vector3{hit.x + direction.x * 1.2f, hit.y + direction.y * 1.2f, hit.z + direction.z * 1.2f};
         const auto round = std::ranges::find(catalog::rounds, weapon, &WeaponDamage::weapon);
         const int damage = round == std::end(catalog::rounds) ? 23 : round->damage;
         for (int i = 1; i < shots; ++i)
             MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(start, end, damage, TRUE, weapon, shooter, TRUE, 300.f, FALSE);
     }
+    if (plain) return;
     effects.nextShot = now + (cannon ? std::max(1200, profile.delay) : profile.delay);
     if (cannon) return;
     if (profile.effect == DeletePeople) {

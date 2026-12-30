@@ -29,13 +29,41 @@ VH_API uint64_t* nativeCall() {
         }
         break;
     case 0x6471F11FF69D8A77ULL: result[0] = scene.player; break;
+    case 0x0CDE8ACB5D22736DULL: result[0] = Key(a) == characters[Jason] ? 41 : Key(a) == characters[Lucia] ? 42 : -1; break;
+    case 0x5BEA2E0B99571F5AULL: result[0] = scene.ranks[a - 41][args[1]]; break;
+    case 0xC9441974E6FA0BD7ULL: scene.ranks[a - 41][args[1]] = int(args[2]); break;
+    case 0xD6FBF21F5B371DC1ULL: result[0] = scene.actors[a].ranks[args[2]]; break;
+    case 0xA2B82B1AA25ED1FDULL: scene.actors[a].ranks[args[2]] = int(args[3]); break;
+    case 0xE368BC003B701E68ULL:
+    case 0x37FD10C1898043D5ULL:
+    case 0x6A19A1115B220A20ULL: {
+        const auto key = reinterpret_cast<const Key*>(a);
+        if (key[0] != 0x29bf0dee || key[3] != ~0u) break;
+        const int who = key[2] == 0x25350e5c ? Jason : key[2] == 0xb3634b85 ? Lucia : -1;
+        const int skill = key[1] == 0xba36579a ? 0 : key[1] == 0x151fa137 ? 1 : key[1] == 0xe391e9e5 ? 2 : -1;
+        if (who < 0 || skill < 0) break;
+        auto& value = scene.skillStats[who][skill];
+        if (native == 0x37FD10C1898043D5ULL) *reinterpret_cast<int64_t*>(args[1]) = value;
+        if (native == 0x6A19A1115B220A20ULL) {
+            ++scene.skillWrites;
+            value = int(args[1]);
+        }
+        result[0] = TRUE;
+        break;
+    }
     case 0x9DB903CF05D701C5ULL: ++scene.requests; break;
     case 0x622A2E49ED7C4747ULL: result[0] = scene.modelReady; break;
     case 0xD742B065B5269106ULL: ++scene.released; break;
     case 0xD1F0E9882BD42914ULL: result[0] = a && ((a == 97 && scene.drawn) || (a < 6 && scene.actors[a].model) || ((a == scene.car || a == 10 || vehicle.present) && args[1] == vehicle.generation) || (a >= 100 && a < 100 + scene.distant)); break;
     case 0x6DEF2C9A2589560CULL: result[0] = a < 6 ? scene.actors[a].model : (a == 10 || vehicle.present) ? vehicle.model : 0; break;
-    case 0x376D4AEC811ACEE7ULL: result[0] = args[2] == 211 && scene.drowning; break;
-    case 0x40BE3B9CE6EC01B3ULL: if (args[2] == 211) scene.drowning = args[3] != 0; break;
+    case 0x376D4AEC811ACEE7ULL:
+        if (args[2] == 211) result[0] = scene.drowning;
+        if (args[2] == 540) result[0] = scene.actors[a].infiniteStamina;
+        break;
+    case 0x40BE3B9CE6EC01B3ULL:
+        if (args[2] == 211) scene.drowning = args[3] != 0;
+        if (args[2] == 540) scene.actors[a].infiniteStamina = args[3] != 0;
+        break;
     case 0x8F49AC9944BF22DDULL: result[0] = scene.passenger ? 3 : scene.player; break;
     case 0x53852E42645E00E9ULL: result[0] = a == 0x1357; break;
     case 0x6241EB3F464A92E9ULL: result[0] = a == 0x7261f9eaa39b720eULL; break;
@@ -172,6 +200,7 @@ VH_API uint64_t* nativeCall() {
         break;
     case 0xAE9F3C41A9C67419ULL: result[0] = std::bit_cast<uint32_t>(vehicle.upright); break;
     case 0xB68DFF497791C813ULL: result[0] = vehicle.airborne; break;
+    case 0x833686498630267DULL: result[0] = scene.parachuteState; break;
     case 0x53BB98DC221A3EDAULL: result[0] = vehicle.wet; break;
     case 0xE972168150B97EF6ULL: result[0] = vehicle.doors[args[2]]; break;
     case 0x6A33BF09560E28AEULL: vehicle.lock = 11; vehicle.doors[args[2]] = int(args[3]); break;
@@ -220,9 +249,57 @@ VH_API uint64_t* nativeCall() {
             scene.chaseHeld = -1;
         } else scene.chaseHeld = static_cast<int>(a);
         break;
-    case 0xB7E09B7422A029FEULL: result[0] = scene.score; break;
-    case 0xEA75345552BFE39CULL: result[0] = scene.searching; break;
-    case 0xC6083B9EAAA46238ULL: result[0] = scene.incident; break;
+    case 0xB7E09B7422A029FEULL: result[0] = a == scene.player ? scene.score : 0; break;
+    case 0xEA75345552BFE39CULL: result[0] = a == scene.player && scene.searching; break;
+    case 0xC6083B9EAAA46238ULL: result[0] = a == scene.player ? scene.incident : -1; break;
+    case 0x2BEDDB95C60D4E45ULL: result[0] = static_cast<int>(a) == scene.incident && scene.incident >= 0; break;
+    case 0x8A31B74018B9ED44ULL: if (args[1]) scene.aftermathDisabled = static_cast<int>(a); break;
+    case 0x9551F511A302F0F2ULL:
+        scene.deletedIncident = static_cast<int>(a);
+        if (scene.incident == scene.deletedIncident) scene.incident = -1;
+        break;
+    case 0xD7790B74961E7E88ULL: result[0] = scene.evidence[a].witness != 0; break;
+    case 0xCCDFF9A55E50E9F7ULL:
+        if (!scene.noItemSets) {
+            ++scene.setsCreated;
+            result[0] = 19;
+        }
+        break;
+    case 0xAC10A3892CF89A2EULL: result[0] = a == 19; break;
+    case 0x920EFDFEADD08B9CULL: if (args[2] == 19) scene.witnessSet = scene.evidence[a].witness; break;
+    case 0x539FE756AA0D1C8AULL: result[0] = a == 19 && scene.witnessSet ? 3 : 0; break;
+    case 0xF05489EDD8A5D1D3ULL:
+        if (args[1] == 19) result[0] = a == 0 ? 110 : a == 1 ? 111 : 112;
+        break;
+    case 0x2B1050F111FB3F50ULL: result[0] = a == 110 ? 10 : a == 111 ? 0 : scene.witnessSet; break;
+    case 0x308436E3C5EA8917ULL:
+        ++scene.stoppedReports;
+        if (a == scene.evidence[args[2]].witness) scene.evidence[args[2]].witness = 0;
+        break;
+    case 0xEFAB646D8ED43960ULL:
+        if (a == 19) {
+            scene.witnessSet = 0;
+            ++scene.setsDestroyed;
+        }
+        break;
+    case 0x723168B594433AC4ULL:
+        result[0] = args[2] == joaat("law") && (scene.evidence[a].camera || scene.evidence[a].reports);
+        break;
+    case 0x26C0FED09E467C98ULL: scene.evidence[a].robbery = false; break;
+    case 0xDE5E897C76041647ULL: scene.evidence[a].crime[args[2] != 0] = false; break;
+    case 0xA69A47FF7FACE4E7ULL:
+        if (args[2] == joaat("law") && !args[3] && args[4]) scene.evidence[a].reports = false;
+        break;
+    case 0x765EEACC6CBCDD50ULL:
+        if (args[2] == joaat("law") && args[3] == a) scene.evidence[a].recognition = false;
+        break;
+    case 0xD2E370F78B14A944ULL:
+        if (args[2] == joaat("law") && args[3] == a) scene.evidence[a].camera = false;
+        break;
+    case 0x18C604751D80CE34ULL:
+        scene.evidence[a].witnessMemory = false;
+        if (!args[2]) scene.evidence[a].otherFaction = false;
+        break;
     case 0x898F4E904B06F050ULL: ++scene.reports; break;
     case 0x607BEC74A4846816ULL: result[0] = scene.suppressed; break;
     case 0x1D4867B52FB3052EULL: result[0] = scene.maxStars; break;
@@ -255,7 +332,16 @@ VH_API uint64_t* nativeCall() {
     case 0x158C3F087DC97878ULL: result[0] = a == scene.player ? scene.health : scene.partnerHealth; break;
     case 0x92E8F3C3EA28A89FULL: result[0] = scene.maximum; break;
     case 0x742054EA53D89812ULL: (a == scene.player ? scene.health : scene.partnerHealth) = int(args[2]); ++scene.healed; break;
-    case 0x76405DE098A97F2FULL: ++(a == scene.player ? scene.stamina : scene.partnerStamina); break;
+    case 0x49EC11AA34BD501DULL: result[0] = std::bit_cast<uint32_t>(scene.actors[a].staminaCap); break;
+    case 0x76C5574A88A5E358ULL: result[0] = std::bit_cast<uint32_t>(scene.actors[a].stamina); break;
+    case 0xA65F76A47DA0922AULL: result[0] = std::bit_cast<uint32_t>(scene.actors[a].depletion); break;
+    case 0x7A276DB410A5C2DDULL: scene.actors[a].depletion = std::bit_cast<float>(uint32_t(args[2])); break;
+    case 0x76405DE098A97F2FULL: {
+        auto& actor = scene.actors[a];
+        actor.stamina = std::min(actor.staminaCap, actor.stamina + std::bit_cast<float>(uint32_t(args[2])));
+        ++(a == scene.player ? scene.stamina : scene.partnerStamina);
+        break;
+    }
     case 0xA062B76B21937A68ULL: result[0] = 1; break;
     case 0x8C63A2329E25363CULL: ++(a == scene.player ? scene.focus : scene.partnerFocus); break;
     case 0x90E741FD01D39097ULL: result[0] = std::bit_cast<uint32_t>(scene.points); break;
@@ -278,6 +364,7 @@ VH_API uint64_t* nativeCall() {
     case 0x27AF2B2CB362AC7BULL: ++scene.fuel; break;
     case 0xA99134918CCB7BFDULL: ++scene.map; break;
     case 0x32F80E5ECB9E97D7ULL: result[0] = a == scene.player ? scene.shooting : scene.partnerShooting; break;
+    case 0x38D4FA96D7A2C93AULL: result[0] = std::bit_cast<uint32_t>(scene.shotAge); break;
     case 0x13D4BE90ACAD1FDAULL: std::memcpy(result, &scene.cameraOrigin, sizeof(Vector3)); break;
     case 0x7A22D9359FD97A42ULL:
         if (a == 2) std::memcpy(result, &scene.cameraRotation, sizeof(Vector3));
@@ -308,6 +395,41 @@ VH_API uint64_t* nativeCall() {
         result[0] = weapon != 0;
         break;
     }
+    case 0xBA8D5AFA8221D032ULL: result[0] = scene.infiniteAmmo[a]; break;
+    case 0xB97496400434A90CULL: scene.infiniteAmmo[a] = args[2] != 0; break;
+    case 0x494358BE0455E1F9ULL: scene.infiniteClip[a] = args[2] != 0; break;
+    case 0x2BD74AAD0D65E791ULL:
+        result[0] = a == scene.player && scene.carriesThrowable && args[2] == scene.throwable;
+        break;
+    case 0xED257DEECF183E94ULL: result[0] = a && a == scene.throwable; break;
+    case 0x85DF36CC23E9EDD3ULL:
+        if (a == scene.player && args[3] == scene.throwable && scene.throwable) {
+            *reinterpret_cast<int*>(args[2]) = scene.throwableLimit;
+            result[0] = scene.throwableLimit > 0;
+        } else if (a == scene.player && args[3] == scene.ammo.weapon) {
+            *reinterpret_cast<int*>(args[2]) = scene.ammoCapacity;
+            result[0] = scene.ammoCapacity > 0;
+        }
+        break;
+    case 0xCD94608B80152C74ULL:
+        result[0] = a == scene.player && args[2] == scene.ammo.weapon && scene.ammo.magazineSize > 0 ? 0x811a : 0;
+        break;
+    case 0x70CEED7D1368EFE5ULL: if (a == scene.throwable && a) result[0] = 0x811c; break;
+    case 0xCAA011EC8184E65BULL: if (a == scene.player && args[2] == 97) result[0] = scene.loadedType; break;
+    case 0xAA86B93EC62DDFCEULL:
+        if (a == scene.player && args[2] == 0x811a) result[0] = scene.carriedAmmo;
+        if (a == scene.player && args[2] == 0x811b) result[0] = scene.specialAmmo;
+        if (a == scene.player && args[2] == 0x811c) result[0] = scene.throwableCount;
+        break;
+    case 0xEE189281A02E1E0FULL:
+        if (a == scene.player && args[2] == 0x811c && !args[4]) {
+            scene.throwableCount = static_cast<int>(args[3]);
+            ++scene.ammoGrants;
+        } else if (a == scene.player && (args[2] == 0x811a || args[2] == 0x811b) && args[4] == 0) {
+            ++scene.ammoGrants;
+            if (!scene.rejectAmmo) (args[2] == 0x811b ? scene.specialAmmo : scene.carriedAmmo) = static_cast<int>(args[3]);
+        }
+        break;
     case 0x389F90D37989AB34ULL:
         ++scene.roundsFired;
         std::memcpy(&scene.bulletStart, args, sizeof(Vector3));
@@ -396,6 +518,11 @@ VH_API void* patternFind(const char* pattern, int* count) {
 }
 VH_API BOOL memRead(const void* source, void* destination, size_t length) {
     const auto start = reinterpret_cast<uintptr_t>(source);
+    const auto offset = start - reinterpret_cast<uintptr_t>(scene.gameBase);
+    if (scene.storyBase && length == sizeof(uintptr_t) && (offset == 0xabce178 || offset == 0xabce1b0)) {
+        *static_cast<uintptr_t*>(destination) = offset == 0xabce178 ? scene.storyBase : scene.storySize;
+        return TRUE;
+    }
     for (const auto& car : scene.vehicles) {
         if (length == sizeof(uint32_t) && (source == &car.entityId || source == &car.ignition || source == &car.alarmFlags)) {
             if (!car.readable) return FALSE;
@@ -432,10 +559,15 @@ VH_API BOOL getFlowState(VhFlow* flow) {
     return scene.flowAvailable;
 }
 VH_API int autosaveRunning() { return scene.saving; }
-VH_API int pedAmmo(Ped actor, VhAmmo* out, int) { *out = actor.a == scene.player ? scene.ammo : scene.partnerAmmo; return 1; }
-VH_API BOOL pedAmmoSet(Ped actor, uint32_t, int rounds, int total) {
+VH_API int pedAmmo(Ped actor, VhAmmo* out, int) {
+    if (actor.a == scene.player && scene.hiddenGun) return 0;
+    *out = actor.a == scene.player ? scene.ammo : scene.partnerAmmo;
+    return out->weapon ? 1 : 0;
+}
+VH_API BOOL pedAmmoSet(Ped actor, uint32_t weapon, int rounds, int total) {
     ++scene.ammoSets;
     auto& ammo = actor.a == scene.player ? scene.ammo : scene.partnerAmmo;
+    if (weapon != ammo.weapon || (actor.a == scene.player && scene.hiddenGun)) return FALSE;
     ammo.rounds = rounds;
     ammo.total = total;
     return TRUE;
@@ -551,6 +683,8 @@ VH_API BOOL pedWornEquip(Ped ped, const uint8_t* key) {
     case 0x6d0dc655: piece.category = joaat("mustachecolor"); break;
     case 0x7f2549e1: piece.category = joaat("stubblecolor"); break;
     case 0xbdbfef4d: piece.category = joaat("browscolor"); break;
+    case 0x94a8a921: case 0xc8d69f59: piece.category = joaat("hats"); break;
+    case 0x2b1cd30a: case 0xed02b60d: piece.category = joaat("specs"); break;
     case 0x872c1332: piece.category = joaat("shades"); break;
     case 0xd8ec3a1d: piece.category = joaat("hats"); break;
     case 0xd51bd063: piece.category = joaat("wraps"); break;
@@ -620,9 +754,11 @@ VH_API uint32_t itemAwardGrant(uint32_t award) {
     return 0x10000;
 }
 
-VH_API int itemCount(Ped, uint32_t item) {
+VH_API int itemCount(Ped actor, uint32_t item) {
     int total = int(std::count(scene.owned, scene.owned + scene.items, item));
-    for (const auto& rec : scene.records) if (rec.id && rec.key == item) total += rec.quantity;
+    for (const auto& rec : scene.records) {
+        if (rec.id && rec.key == item && (item != parachuteItem || rec.parent == actor.a + 1)) total += rec.quantity;
+    }
     return total;
 }
 VH_API BOOL getMouseState(VhMouse* out) {
@@ -667,7 +803,13 @@ VH_API void drawText(const char* text, float x, float y, float size, uint32_t, i
         strcpy_s(scene.captions[scene.labels++], text);
     }
 }
-VH_API void drawGradient(float, float, float, float, uint32_t, uint32_t, int, float, float) {}
+VH_API void drawGradient(float x, float y, float w, float h, uint32_t, uint32_t, int, float, float) {
+    auto& bounds = scene.backdrop;
+    bounds.left = std::min(bounds.left, x);
+    bounds.top = std::min(bounds.top, y);
+    bounds.right = std::max(bounds.right, x + w);
+    bounds.bottom = std::max(bounds.bottom, y + h);
+}
 VH_API void drawTextFont(const char* text, float x, float y, float size, uint32_t color, int align, int) {
     drawText(text, x, y, size, color, align);
 }

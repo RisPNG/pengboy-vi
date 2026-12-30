@@ -8,7 +8,9 @@
 
 ### Keep the haircut. Let the story change the outfit.
 
-Save a complete appearance in any of 12 slots per character. Restore the whole outfit down to the hat and glasses, keep today’s clothes, or load a single feature. Give Jason his old beard back without changing his haircut. Each feature carries its own lock.
+Save a complete appearance in any of 12 slots per character. Restore the whole outfit down to the hat and glasses, keep today’s clothes, or load a single feature. Give Jason his old beard back without changing his haircut. Search **Body > Character presets** for Cal Hampton to try his build on either lead and keep your outfit and Player size. Turn on a lock to keep what you see. If you change that feature in Peng Boy or load it from a slot, the lock follows your choice.
+
+Open **Wardrobe & map > Found accessories** to try a hat or glasses without using a Found slot. Press **Ctrl+F** to search by name, then save the outfit with your look.
 
 ### Get back to a favourite spot
 
@@ -16,7 +18,11 @@ Save a location, give it a name, and bind a key to it. If you are driving, the c
 
 ### Decide who gets the effects
 
-Give both leads infinite stamina and spare ammo, or keep the effects on the character you control. You still have to reload. With **Vehicle cannon**, the next shot could send a car, a boat, or a plane towards your crosshair.
+Give both leads infinite stamina and spare ammo. Your guns still need reloading, and the throwables you carry refill. Set **Parachute** to **Always** or **Never**, or leave it up to the story.
+
+In **Player > Skills**, choose Jason or Lucia. Set Strength, Cardio or Focus individually, or select **Max all skills** for that character.
+
+Choose **Normal** and **3x** under **Fun bullets** for three rounds per shot without an added effect. With **Vehicle cannon**, the next shot could send a car, a boat, or a plane toward your crosshair.
 
 <br clear="right">
 
@@ -24,7 +30,7 @@ Give both leads infinite stamina and spare ammo, or keep the effects on the char
 
 You need the **Xbox Series 1.0.2.1** build running on **Windows x64** with [ViceHook 0.36.0](https://github.com/0x000NULL/vicehook/releases/tag/v0.36.0). The game, runtime, and loader are separate.
 
-Face transfer works on VODKA 0.9.0 and 0.9.1. On Anachronic 1.0.2 and 1.0.3, you can adjust skin tone with the stock renderer. Face transfer requires the [matching renderer patch](dev/README.md#anachronic).
+Face transfer works on VODKA 0.9.0 and 0.9.1. On Anachronic 1.0.2 and 1.0.3, you can adjust skin tone with the stock renderer. Face transfer requires the [matching renderer patch](dev/README.md#anachronic). The updated 1.0.3 patch also lets you switch **Player > Remove vignette** on and off while playing.
 
 1. Make a separate manual save and close the game.
 2. Download the **PengBoy-...-win64.zip** asset from the [latest release](https://github.com/RisPNG/pengboy-vi/releases/latest) and extract it to a temporary folder.
@@ -44,13 +50,13 @@ Start the game as usual, load story mode, and tap <kbd>F2</kbd>. If the menu is 
 | Key | What it does |
 | --- | --- |
 | <kbd>F2</kbd> | Open or close the menu. Drag the illustrated banner to move it. |
-| <kbd>F3</kbd> | Face a nearby vehicle to unlock it or flip it upright. While driving, clear the issues listed in the prompt. |
-| <kbd>F4</kbd> | Release the wanted lock and clear the pursuit and heat for both loaded characters. |
+| <kbd>F3</kbd> | Unlock a nearby vehicle, flip it upright, or clear its security. A stolen flag alone stays off the HUD. |
+| <kbd>F4</kbd> | Release the wanted lock and clear pursuits, witness reports, and police recognition for both loaded characters. |
 | <kbd>Ctrl</kbd> + <kbd>F</kbd> | Search the current page. Try `Messy Ponytail` in **Choose hairstyle**. |
 | <kbd>Tab</kbd> or middle click | Assign or remove a key for the selected action. Review bindings in **Shortcuts**. |
 | Arrow keys, <kbd>Enter</kbd>, and <kbd>Esc</kbd> | Move, adjust, select, and go back. The mouse works throughout the menu. |
 
-The game keeps running while the menu is open. The keyboard and mouse control Peng Boy, and your controller stays with the game. Close the menu to use F3, F4, and your own shortcuts. Look just above the minimap for the available vehicle and police actions.
+The game keeps running while the menu is open. The keyboard and mouse control Peng Boy, and your controller stays with the game. Close the menu to use F3, F4, and your own shortcuts. Look halfway down the left edge of the screen for vehicle and police actions.
 
 ## What carries over?
 
@@ -58,7 +64,7 @@ The game keeps running while the menu is open. The keyboard and mouse control Pe
 
 In **Money**, set a [target amount](dev/README.md#money) for each character's **Wallet** or for shared **BuckMe** checking. **Set balance** applies it once. **Restore on load** applies it when you load a save and lets you spend normally. **Hold exact balance** returns the balance to your target after purchases and earnings. A lower target takes money out.
 
-**The game** can save changes to money, inventory, wardrobe ownership, vehicle mod unlocks, and map discovery. Resetting the trainer cannot undo those changes. Keep your earlier save, especially before removing items or unlocking the wardrobe.
+**The game** can save changes to skills, money, inventory, wardrobe ownership, vehicle mod unlocks, and map discovery. Resetting the trainer cannot undo those changes. Keep your earlier save, especially before removing items or unlocking the wardrobe.
 
 To update, run the installer again with the game closed. It keeps your profile and backs up replaced files. To disable Peng Boy, rename `mods\PengBoy.asi` to `PengBoy.asi.disabled` while the game is closed.
 

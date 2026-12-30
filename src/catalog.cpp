@@ -76,9 +76,26 @@ const std::span<const Style> styles{records::styles};
 const std::span<const BarberItem> barber{records::barber};
 const std::span<const Key> clothingCategories{records::clothingCategories};
 const std::span<const Garment> wardrobe{records::wardrobe};
+const std::span<const Accessory> accessories{records::accessories};
+const std::span<const AccessoryKit> accessoryKits{records::accessoryKits};
+
+std::optional<AccessorySlot> accessorySlot(Key category) {
+    switch (category) {
+    case joaat("hats"): case joaat("althats"): case joaat("proxyhats"):
+    case joaat("helmets"): case joaat("althelmets"): case joaat("proxyhelmets"):
+    case joaat("schorns"): case joaat("schelmet"): case 0x25584db6:
+        return AccessorySlot::Headwear;
+    case joaat("shades"): case joaat("altshades"): case joaat("proxyshades"):
+    case joaat("specs"): case joaat("altspecs"): case joaat("proxyspecs"):
+    case joaat("goggles"): case joaat("altgoggles"): case joaat("proxygoggles"):
+        return AccessorySlot::Eyewear;
+    default:
+        return {};
+    }
+}
 
 bool outfitPiece(Key category, Key item) {
-    if (std::ranges::binary_search(clothingCategories, category)) return true;
+    if (std::ranges::binary_search(clothingCategories, category) || accessorySlot(category)) return true;
     static const auto wearables = [] {
         std::vector<Key> keys;
         keys.reserve(wardrobe.size());

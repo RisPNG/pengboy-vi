@@ -466,7 +466,7 @@ void Runtime::maintainFace(Ped ped, int who, bool primary, bool apply) {
             PED::DELETE_PED(reinterpret_cast<Any>(&state.sample));
         state.sample = {};
         if (!valid()) return;
-        if (!donor.address) return decline("No compatible close-up face loaded. Try Reapply saved in free roam.", true);
+        if (!donor.address) return decline("No compatible close-up face loaded. Select the face again in free roam.", true);
         state.retries = 0;
         state.donor = std::move(donor.original);
         logLine(std::format("[PengBoy] {} face donor {:016x} loaded", names[who], model).c_str());

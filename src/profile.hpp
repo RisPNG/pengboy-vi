@@ -27,6 +27,7 @@ inline constexpr const char* locks[] = {"Face", "Tone", "Hair", "Facial hair", "
 inline constexpr std::span completeLook{lookParts};
 inline constexpr auto lookOnly = completeLook.first<ClothingLock>();
 enum LocationMode { OriginalBanners, OnEntry, Always, LocationModes };
+enum ParachuteMode { StoryParachute, KeepParachute, NoParachute, ParachuteModes };
 
 struct Piece {
     Key item = 0, pack = 0, fit = 0;
@@ -48,7 +49,7 @@ struct WornGarment {
     bool operator==(const WornGarment&) const = default;
 };
 
-struct Appearance {
+struct Look {
     Model donor = 0;
     static constexpr int maxSize = 133;
     int strength = 100, shade = 0, size = 100;
@@ -57,13 +58,17 @@ struct Appearance {
     FacialHair facialHair{};
     std::map<Key, int> shape;
     std::vector<WornGarment> clothing;
+    bool operator==(const Look&) const = default;
+};
+
+struct Appearance : Look {
     std::array<bool, Locks> hold{};
     bool operator==(const Appearance&) const = default;
 };
 
 struct SavedLook {
     std::string name;
-    Appearance look;
+    Look look;
     bool operator==(const SavedLook&) const = default;
 };
 
@@ -96,7 +101,8 @@ struct Place {
 struct Profile : Toggles {
     MenuPosition menu;
     int speedUnit = 0, speedCorner = 3;
-    int locationBanner = OriginalBanners;
+    int locationBanner = OriginalBanners, locationName = OriginalBanners;
+    int parachute = StoryParachute;
     static constexpr int maxMeters = 10000, maxQuantity = 24, maxMultiplier = 10;
     int moveMeters = 10, itemQuantity = 1;
     std::array<std::optional<Place>, 12> destinations{};
@@ -132,11 +138,11 @@ struct Switch {
 
 inline constexpr Switch switches[] = {
     {"health", "Full health", "Restores lost health each frame. Lethal damage can still kill you.", &Toggles::health},
-    {"stamina", "Infinite stamina", "Replenishes stamina while running and swimming.", &Toggles::stamina},
+    {"stamina", "Infinite stamina", "Prevent stamina drain and refill each character to their current maximum, including during workouts.", &Toggles::stamina},
     {"focus", "Infinite focus", "Recharges focus when the story makes it available.", &Toggles::focus},
-    {"ammo", "Infinite reserve ammo", "Refills spare rounds. Reload your weapon as usual.", &Toggles::ammo},
+    {"ammo", "Infinite reserve ammo", "Refills spare rounds and carried throwables. Reload your weapons as usual.", &Toggles::ammo},
     {"air", "Never drown", "Keep selected characters breathing underwater. Release this to resume normal swimming.", &Toggles::air},
-    {"noVignette", "Remove vignette", "Requires a launcher that reads this setting. Otherwise, use the F10 picture settings and restart.", &Toggles::noVignette, Switch::Renderer},
+    {"noVignette", "Remove vignette", "Hide dark edges, including when aiming or moving fast. Off restores your F10 picture settings.", &Toggles::noVignette, Switch::Renderer},
     {"invincible", "Invincible", "Block damage to selected characters. Full health refills health separately.", &Toggles::invincible},
     {"fuel", "Infinite fuel", "Tops up the vehicle you are in. Other vehicles keep their fuel.", &Toggles::fuel, Switch::Vehicle},
     {"autoNitrous", "Auto-fit nitrous", "Fit a temporary kit in each vehicle you enter. Keep existing boost parts. Accelerate and press L3 or the horn key.", &Toggles::autoNitrous, Switch::Vehicle},

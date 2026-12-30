@@ -434,3 +434,313 @@ diff --git a/crates/hustler-pc/src/render/hooks.rs b/crates/hustler-pc/src/rende
  /// The engine fills the vertices of a mesh it changes (a car's dents, say) in three functions, and without a lock. The mesh keeps its copy of now at
  /// +32, and that its vertex buffer at +32.
  fn vertices(as_it_was: &AtomicUsize, mesh: usize, b: u64, c: u64, d: u64) -> u64 {
+diff --git a/crates/hustler-pc/src/engine/effects.rs b/crates/hustler-pc/src/engine/effects.rs
+--- a/crates/hustler-pc/src/engine/effects.rs
++++ b/crates/hustler-pc/src/engine/effects.rs
+@@ -2,21 +2,22 @@
+ //! of what is out of focus.
+ //!
+ //! The engine has a way without each of them, for frames that want none. It takes that way whenever the player wants it to; a change counts from
+-//! the next frame on. (The corners that go dark when the player aims or moves fast are another matter: `small.rs`.)
+-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::*};
++//! the next frame on. A trainer can temporarily suppress the three edge effects without changing the player's picture settings.
++use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering::*};
+
+ use larp_game::hooks::Function;
+ use larp_game::settings::ScreenEffect;
+
+-const CORNERS: usize = 0;
+-const EDGES: usize = 1;
+-const HAZE: usize = 2;
+-const FOCUS: usize = 3;
+-/// Which of them are left out.
+-static WITHOUT: [AtomicBool; 4] = [const { AtomicBool::new(false) }; 4];
+-
+-fn left_out(effect: usize) -> bool {
+-    WITHOUT[effect].load(Relaxed)
++const CORNERS: u8 = 1;
++const EDGES: u8 = 2;
++const HAZE: u8 = 4;
++const FOCUS: u8 = 8;
++const MOTION: u8 = 16;
++const CLEAR_EDGES: u8 = 32;
++static WITHOUT: AtomicU8 = AtomicU8::new(0);
++
++fn left_out(mask: u8) -> bool {
++    WITHOUT.load(Relaxed) & mask != 0
+ }
+
+ /// Whether the player wants an effect.
+@@ -26,9 +27,23 @@
+         ScreenEffect::DarkEdges => EDGES,
+         ScreenEffect::HeatHaze => HAZE,
+         ScreenEffect::DepthOfField => FOCUS,
+-        ScreenEffect::AimVignette => return,
++        ScreenEffect::AimVignette => MOTION,
+     };
+-    WITHOUT[effect].store(!kept, Relaxed);
++    if kept {
++        WITHOUT.fetch_and(!effect, Relaxed);
++    } else {
++        WITHOUT.fetch_or(effect, Relaxed);
++    }
++}
++
++#[unsafe(no_mangle)]
++pub extern "system" fn hustler_suppress_vignette_v1(hide: bool) {
++    if hide {
++        WITHOUT.fetch_or(CLEAR_EDGES, Relaxed);
++    } else {
++        WITHOUT.fetch_and(!CLEAR_EDGES, Relaxed);
++    }
++    tracing::info!(hide, "vignette override");
+ }
+
+ static BASE: AtomicUsize = AtomicUsize::new(0);
+@@ -50,7 +65,7 @@
+         engine(settings, out);
+         &mut *out
+     };
+-    if left_out(EDGES) {
++    if left_out(EDGES | CLEAR_EDGES) {
+         COLOURS.iter().for_each(|&c| out[c..c + 3].fill(1.0));
+         MORE.iter().for_each(|&m| out[m] = 0.0);
+     }
+@@ -67,10 +82,44 @@
+     unsafe {
+         let engine: extern "system" fn(usize, *mut Corners, usize) = std::mem::transmute(ENGINES_CORNERS.load(Acquire));
+         engine(which, out, settings);
+-        if left_out(CORNERS) && which == BASE.load(Relaxed) + ALWAYS {
++        if left_out(CORNERS | CLEAR_EDGES) && which == BASE.load(Relaxed) + ALWAYS {
+             (*out)[HOW_MUCH] = 0.0;
+         }
+     }
++}
++
++// These two camera tests return their condition in ZF to the original branches. Keep the engine's registers, including its result in CL on the fast path.
++static AIMING: AtomicUsize = AtomicUsize::new(0);
++
++#[unsafe(naked)]
++extern "C" fn aiming() {
++    core::arch::naked_asm!(
++        "test byte ptr [rip + {without}], {mask}",
++        "jnz 2f",
++        "push rax",
++        "mov rax, [rip + {aiming}]",
++        "cmp byte ptr [rax], 1",
++        "pop rax",
++        "2: ret",
++        without = sym WITHOUT,
++        mask = const MOTION | CLEAR_EDGES,
++        aiming = sym AIMING,
++    )
++}
++
++#[unsafe(naked)]
++extern "C" fn moving_fast() {
++    core::arch::naked_asm!(
++        "test al, 0x40",
++        "sete cl",
++        "or cl, bl",
++        "test cl, 1",
++        "jnz 2f",
++        "test byte ptr [rip + {without}], {mask}",
++        "2: ret",
++        without = sym WITHOUT,
++        mask = const MOTION | CLEAR_EDGES,
++    )
+ }
+
+ /// Whether a frame has shimmering air. The engine asks this before it draws anything of a frame, and leaves out all that has to do with it if not.
+@@ -116,9 +165,26 @@
+
+ /// # Safety
+ /// See [`super::install`].
+-pub(super) unsafe fn install(base: usize) -> Result<(), String> {
++pub(super) unsafe fn install(base: usize, hooks: &'static larp_game::hooks::Hooks) -> Result<(), String> {
+     let at = |rva, entry| Function { rva, entry, rip_relative: &[] };
+     BASE.store(base, Relaxed);
++    // Aim and speed guards identified by TrustNo1 and ZiZc3 (Darner, GPL-3.0).
++    let motion = super::known(hooks.aim_vignette.as_ref(), "the dark edges")?;
++    let (aim, cmp) = motion.guards[0];
++    let offset = i32::from_le_bytes(cmp[2..6].try_into().unwrap());
++    AIMING.store((base + aim + cmp.len() - 2).wrapping_add_signed(offset as isize), Release);
++    for ((rva, code), check) in motion.guards.into_iter().zip([aiming, moving_fast]) {
++        // SAFETY: the two complete guards are checked before the engine runs. Replace only the test ahead of each short conditional jump.
++        if unsafe { std::slice::from_raw_parts((base + rva) as *const u8, code.len()) } != code {
++            return Err(format!("the engine: the dark edges at +{rva:#x} are others"));
++        }
++        // Jump directly to the camera test without borrowing a register.
++        let mut stub = vec![0xff, 0x25, 0, 0, 0, 0];
++        stub.extend((check as *const () as u64).to_le_bytes());
++        // SAFETY: both tests return to the original branch with the engine's condition or with ZF clear to leave out the modifier.
++        unsafe { larp_loader::call_stub(base + rva, &code[..code.len() - 2], &stub) }
++            .map_err(|e| format!("the engine: the dark edges at +{rva:#x}: {e}"))?;
++    }
+     // SAFETY: by contract; the signatures are read in the engine's code.
+     unsafe {
+         super::before(base, &at(0x25F_2A60, &[0x48, 0x81, 0xEC, 0xD8, 0, 0, 0]), edges as *const () as usize, &ENGINES_EDGES, "the darker edges")?;
+@@ -186,6 +252,61 @@
+         let (always, other) = without(ScreenEffect::Vignette, || (ask(ALWAYS), ask(ALWAYS + 0x110)));
+         assert_eq!(always, std::array::from_fn(|i| if i == HOW_MUCH { 0.0 } else { 3.0 }));
+         assert_eq!(other, [3.0; 16]);
++    }
++
++    #[test]
++    fn picture_settings_survive_the_live_vignette_override() {
++        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
++        let sight = [0u8, 1, 2];
++        let check = |sighted: usize, moving: u8, blocked: u8| {
++            AIMING.store(&sight[sighted] as *const u8 as usize, Release);
++            let aim: u8;
++            let speed: u8;
++            let cl: u8;
++            // SAFETY: the same register inputs and two flag consumers as in the engine. The aim byte stays live during both calls.
++            unsafe {
++                core::arch::asm!(
++                    "push rbx",
++                    "mov bl, dl",
++                    "call {aiming}",
++                    "setz r8b",
++                    "call {moving}",
++                    "setz r9b",
++                    "pop rbx",
++                    aiming = sym aiming,
++                    moving = sym moving_fast,
++                    in("al") moving, in("dl") blocked, out("cl") cl, out("r8b") aim, out("r9b") speed,
++                );
++            }
++            assert_eq!(cl, u8::from(moving & 0x40 == 0) | blocked);
++            (aim, speed)
++        };
++        for keep_motion in [true, false] {
++            keep(ScreenEffect::AimVignette, keep_motion);
++            for hide in [false, true, false] {
++                hustler_suppress_vignette_v1(hide);
++                assert_eq!(left_out(CORNERS | CLEAR_EDGES), hide);
++                assert_eq!(left_out(EDGES | CLEAR_EDGES), hide);
++                assert!(!left_out(HAZE | FOCUS));
++                for a in 0..sight.len() {
++                    for m in [0, 0x40, 0x80, 0xff] {
++                        for b in [0, 1, 2, 0xff] {
++                            let show = keep_motion && !hide;
++                            assert_eq!(check(a, m, b), (u8::from(show && a == 1), u8::from(show && m & 0x40 != 0 && b & 1 == 0)));
++                        }
++                    }
++                }
++            }
++        }
++        hustler_suppress_vignette_v1(true);
++        keep(ScreenEffect::DarkEdges, false);
++        keep(ScreenEffect::AimVignette, true);
++        hustler_suppress_vignette_v1(false);
++        assert!(left_out(EDGES | CLEAR_EDGES));
++        assert!(!left_out(CORNERS | CLEAR_EDGES));
++        assert_eq!(check(1, 0x40, 0), (1, 1));
++        keep(ScreenEffect::DarkEdges, true);
++        AIMING.store(0, Release);
+     }
+
+     #[test]
+diff --git a/crates/hustler-pc/src/engine/mod.rs b/crates/hustler-pc/src/engine/mod.rs
+--- a/crates/hustler-pc/src/engine/mod.rs
++++ b/crates/hustler-pc/src/engine/mod.rs
+@@ -130,7 +130,7 @@
+         batches::install(base)?;
+         order::install(base, hooks)?;
+         halves::install(base)?;
+-        effects::install(base)?;
++        effects::install(base, hooks)?;
+         sun_shadow::install(base)?;
+         sun_reach::install(base)?;
+         sun_shaders::install(base)?;
+diff --git a/crates/hustler-pc/src/engine/small.rs b/crates/hustler-pc/src/engine/small.rs
+--- a/crates/hustler-pc/src/engine/small.rs
++++ b/crates/hustler-pc/src/engine/small.rs
+@@ -2,7 +2,6 @@
+ use std::sync::atomic::{AtomicU32, Ordering::*};
+
+ use larp_game::hooks::Hooks;
+-use larp_game::settings::ScreenEffect;
+
+ /// So many levels coarser than the engine asks for are the textures of the files.
+ static COARSER: AtomicU32 = AtomicU32::new(0);
+@@ -94,19 +93,6 @@
+         reflections(base)?;
+         super::change(base, probes::LIMIT_READ, &probes::HAS, &probes::GETS, "how far apart the light's probes are")?;
+     }
+-    if !crate::settings::screen_effect_kept(ScreenEffect::AimVignette) {
+-        // The dark edges when the player aims or moves fast: both jumps around them are always taken. (Found by TrustNo1 and ZiZc3: Darner, GPL-3.0.)
+-        let edges = super::known(hooks.aim_vignette.as_ref(), "the dark edges")?;
+-        for (jump, (rva, code)) in edges.jumps().into_iter().zip(edges.guards) {
+-            // SAFETY: the engine's code, which nobody runs yet.
+-            if unsafe { std::slice::from_raw_parts((base + rva) as *const u8, code.len()) } != code {
+-                return Err(format!("the engine: the dark edges at +{rva:#x} are others"));
+-            }
+-            let old = &code[code.len() - 2..];
+-            // SAFETY: by contract: `jne` becomes `jmp` to the same place.
+-            unsafe { super::change(base, jump, old, &[0xEB, old[1]], "the dark edges") }?;
+-        }
+-    }
+     Ok(())
+ }
+
+diff --git a/crates/hustler-pc/src/settings/mod.rs b/crates/hustler-pc/src/settings/mod.rs
+--- a/crates/hustler-pc/src/settings/mod.rs
++++ b/crates/hustler-pc/src/settings/mod.rs
+@@ -19,7 +19,7 @@
+
+ use larp_core::patience::Patience;
+ use larp_game::hooks::SettingsManager;
+-use larp_game::settings::{AUTO_RATE, BLOCK_SIZE, Kind, PAD_BUTTONS_OF_A_SET, PAD_SETS, SETTINGS, ScreenEffect, Setting, TITLE_SIZES, Target, When, auto_frame_rate, size, size_of, title_lists};
++use larp_game::settings::{AUTO_RATE, BLOCK_SIZE, Kind, PAD_BUTTONS_OF_A_SET, PAD_SETS, SETTINGS, Setting, TITLE_SIZES, Target, When, auto_frame_rate, size, size_of, title_lists};
+
+ use crate::engine::{self, upscaler::Who};
+ use crate::render::output::{self, Output};
+@@ -474,11 +474,6 @@
+     unlock::Wish { int8: whole(Target::DlssInt8) as usize, unlock: whole(Target::FrameUnlock) == 1, count }
+ }
+
+-/// Whether one of the engine's effects of the screen stays.
+-pub fn screen_effect_kept(effect: ScreenEffect) -> bool {
+-    wanted(Target::ScreenEffect(effect)).map_or(effect.by_default(), |v| v != 0.0)
+-}
+-
+ /// The size of the picture the player gives.
+ pub(crate) fn given_size() -> Option<(u32, u32)> {
+     let guard = state();
+diff --git a/crates/larp-game/src/hooks.rs b/crates/larp-game/src/hooks.rs
+--- a/crates/larp-game/src/hooks.rs
++++ b/crates/larp-game/src/hooks.rs
+@@ -2679,8 +2679,7 @@
+ /// `hooks.rs` `aim_vignette`). title+0x49_6970 applies the exposure spot meter's modifiers by
+ /// the camera's state: `SPOTMETER_aiming` when aiming and `SPOTMETER_fast` (or
+ /// `_vignettefix`) when moving fast. Each brings a black vignette and moves the spot the
+-/// exposure is metered on. With the option off both blocks are skipped: the `jne rel8` ahead
+-/// of each becomes a `jmp rel8` with the same displacement.
++/// exposure is metered on. Each camera test keeps its original branch and checks the live setting before applying the modifier.
+ ///
+ /// From Darner's vi_patch (crates/darner-loader/src/vi_patch.rs, GPL-3.0, TrustNo1,
+ /// git.gtahub.st/trustno1/Darner, release v2026.12.04.01), one of ZiZc3's VI-Patch effects
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -1459,7 +1459,7 @@
+         about: "Experimental, game build 1.0.2.1 only. Off: no dark vignette when aiming or moving fast; the exposure then stays as it is too.",
+         target: Target::ScreenEffect(ScreenEffect::AimVignette),
+         choices: SWITCH,
+-        when: When::Start("the title's code is patched for it once, before it runs"),
++        when: When::Now,
+         env: Some("LARP_AIM_VIGNETTE"),
+     },
+     Setting {
+@@ -2208,8 +2208,7 @@
+             assert_eq!(s.target.layer_default(), Some(if key == "depth_of_field" { "off" } else { "on" }), "{key}");
+             assert!(!s.target.in_block(), "{key}");
+             assert!(!s.at_launch(), "{key}");
+-            // (The one of them that is a jump in the engine's code is changed before that runs.)
+-            assert_eq!(matches!(s.when, When::Start(_)), key == "aim_vignette", "{key}");
++            assert!(matches!(s.when, When::Now), "{key}");
+             assert_eq!(s.env, Some(format!("LARP_{}", key.to_ascii_uppercase()).as_str()), "{key}");
+             assert!(lines(s.about, 74) <= 2, "{key}: {}", s.about);
+         }
