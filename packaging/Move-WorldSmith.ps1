@@ -9,7 +9,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (Get-Process -Name 'vodka','larp','game_scarlett_master' -ErrorAction SilentlyContinue) {
+if (Get-Process -Name 'tequila','tequila-native','vodka','larp','game_scarlett_master' -ErrorAction SilentlyContinue) {
     throw 'Save and close the game before moving locks.'
 }
 $mods = Join-Path (Resolve-Path -LiteralPath $GameDirectory).Path 'mods'

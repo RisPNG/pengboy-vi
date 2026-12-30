@@ -1273,6 +1273,7 @@ static void wantedLocks(const fs::path& folder) {
     Keyboard keys(game);
     keys.press(VK_F2);
     keys.clickLabel("Player");
+    keys.press(VK_END);
     keys.clickLabel("Wanted level");
     keys.press(VK_RIGHT);
     keys.press(VK_RIGHT);
@@ -1415,8 +1416,9 @@ static void partnerHeat() {
     REQUIRE(game.notice.find("verified") != std::string::npos);
 }
 
-static void trainingLevels() {
+static void trainingLevels(const fs::path& folder) {
     auto game = start();
+    game.path = folder / "fitness.ini";
     std::vector<uint8_t> image(0x112000);
     scene.gameBase = image.data();
     scene.memory = reinterpret_cast<uintptr_t>(image.data());
@@ -1429,13 +1431,28 @@ static void trainingLevels() {
     std::memcpy(image.data() + 0x3c, &pe, sizeof pe);
     std::memcpy(image.data() + pe + 8, &gameVersion, sizeof gameVersion);
     std::memcpy(image.data() + pe + 0x50, &size, sizeof size);
-    struct Owner { uint32_t prefix[3], key, index, scope, pad[14]; uintptr_t physique; };
+    struct Owner {
+        uint32_t prefix[3], key, index, scope, pad[14];
+        uintptr_t physique;
+        uint32_t paused, flags;
+        int clock, timers[5], sleep, meal;
+    };
+    struct Event { int time, kind; bool operator==(const Event&) const = default; };
+    struct Timers {
+        uintptr_t type;
+        uint32_t capacity, unused, stride, reserved[5];
+        std::array<Event, 8> slots;
+        bool operator==(const Timers&) const = default;
+    };
+    struct List { uintptr_t type; Timers* array; uint32_t size; };
     struct Skills {
         uintptr_t type;
         Key key;
         int body, weight, weightPoints;
         float weightChange;
         int strength, reps, workouts, cardio, steps, runs, focus, focusPoints, stamp;
+        uintptr_t unused[6];
+        List* list;
         bool operator==(const Skills&) const = default;
     };
     struct Story {
@@ -1445,7 +1462,10 @@ static void trainingLevels() {
         struct Entry { uint64_t bucket, key; Owner* owner; } entries[3];
         Owner owners[3];
         Skills records[3];
+        List lists[2];
+        Timers events[2];
     };
+    static_assert(offsetof(Owner, clock) == 0x60 && offsetof(Owner, sleep) == 0x78 && offsetof(Skills, list) == 0x70);
     auto& story = *reinterpret_cast<Story*>(scene.storyBase + 0xffff8);
     story.type = scene.memory + 0xabc4750;
     story.count = 2;
@@ -1466,6 +1486,7 @@ static void trainingLevels() {
     Keyboard keys(game);
     keys.press(VK_F2);
     keys.clickLabel("Player");
+    keys.press(VK_END);
     keys.clickLabel("Skills");
     keys.clickLabel("Lucia");
     keys.frame(16);
@@ -1534,12 +1555,12 @@ static void trainingLevels() {
     story.records[2] = untouched;
     keys.frame(16);
     keys.frame(16);
-    REQUIRE(!game.training.source.map && keys.seen("Unavailable"));
+    REQUIRE(!game.training[Jason].source.map && keys.seen("Unavailable"));
     story.entries[2] = {};
     story.count = 2;
     keys.frame(3500);
     keys.frame(16);
-    REQUIRE(game.training.source.map);
+    REQUIRE(game.training[Jason].source.map);
     game.setSkill(Jason, Training::Focus, -1);
     scene.saving = true;
     keys.frame(16);
@@ -1552,7 +1573,91 @@ static void trainingLevels() {
     keys.frame(16);
     scene.loading = false;
     advance(game, 18);
-    REQUIRE(!game.training.source.map && jason == untouched && lucia == done && scene.writes == writes);
+    REQUIRE(!game.training[Jason].source.map && jason == untouched && lucia == done && scene.writes == writes);
+
+    constexpr int hour = 3600;
+    for (int who = 0; who < Leads; ++who) {
+        auto& owner = story.owners[who];
+        owner.clock = 500 * hour + who * 10;
+        owner.sleep = owner.clock - 51 * hour;
+        owner.meal = owner.clock - 29 * hour;
+        auto& events = story.events[who];
+        events.type = 0x321;
+        events.capacity = 8;
+        events.stride = sizeof(Event);
+        events.slots = {{{owner.sleep, 8}, {owner.meal, 9}, {owner.clock + hour, 0}, {owner.clock + hour, 1},
+                         {owner.clock + 7, 2}, {owner.clock + 12, 3}, {owner.clock + 13, 4}, {owner.clock + 25, 6}}};
+        story.lists[who] = {0x231, &events, 8};
+        story.records[who].list = &story.lists[who];
+    }
+    const auto initialJason = jason;
+    const auto initialLucia = lucia;
+    const auto original = story.events[Jason];
+    const auto partner = story.events[Lucia];
+    auto& owner = story.owners[Jason];
+    auto& events = story.events[Jason];
+    game.profile.bothLeads = false;
+    scene.partnerHere = true;
+    advance(game, 10);
+    REQUIRE(story.events[Lucia] == partner && events == original && scene.writes == writes);
+    keys.press(VK_F2);
+    keys.clickLabel("Player");
+    keys.clickLabel("Stay fed and rested");
+    advance(game, 12);
+    auto expected = original;
+    expected.slots[0].time = expected.slots[1].time = owner.clock;
+    REQUIRE(events == expected && story.events[Lucia] == partner && scene.writes == writes + 2);
+    REQUIRE(owner.meal == original.slots[1].time && owner.sleep == original.slots[0].time);
+    owner.sleep = events.slots[0].time;
+    owner.meal = events.slots[1].time;
+    keys.clickLabel("Prevent skill decay");
+    advance(game, 10);
+    expected.slots[2].time = expected.slots[3].time = owner.clock + 48 * hour;
+    REQUIRE(events == expected && jason == initialJason && lucia == initialLucia && story.events[Lucia] == partner);
+    REQUIRE(Profile::read(game.path).fedAndRested && Profile::read(game.path).preventSkillDecay);
+    REQUIRE(scene.writes == writes + 4 && scene.skillWrites == 8);
+    keys.clickLabel("Effect targets");
+    advance(game, 12);
+    auto expectedPartner = partner;
+    expectedPartner.slots[0].time = expectedPartner.slots[1].time = story.owners[Lucia].clock;
+    expectedPartner.slots[2].time = expectedPartner.slots[3].time = story.owners[Lucia].clock + 48 * hour;
+    REQUIRE(story.events[Lucia] == expectedPartner && scene.writes == writes + 8);
+    keys.press(VK_F2);
+    owner.clock += 13 * hour;
+    owner.paused = 1;
+    jason.cardio = 2;
+    jason.steps = 6;
+    advance(game, 8);
+    REQUIRE(events == expected && jason.cardio == 2 && jason.steps == 6);
+    owner.paused = 0;
+    scene.saving = true;
+    advance(game, 8);
+    REQUIRE(events == expected);
+    scene.saving = false;
+    events.stride = 4;
+    advance(game, 8);
+    REQUIRE(scene.writes == writes + 8);
+    events.stride = sizeof(Event);
+    events.slots[7] = events.slots[1];
+    owner.sleep += 5;
+    events.slots[2].time = owner.clock + 100 * hour;
+    jason.cardio = 3;
+    jason.runs = 2;
+    advance(game, 10);
+    REQUIRE(events.slots[0] == expected.slots[0] && events.slots[1] == expected.slots[1]);
+    REQUIRE(events.slots[2].time == owner.clock + 100 * hour && events.slots[3].time == owner.clock + 48 * hour);
+    REQUIRE(jason.cardio == 3 && jason.runs == 2 && jason.steps == 6 && scene.writes == writes + 9);
+    game.setSkill(Jason, Training::Cardio, -1);
+    game.setSkill(Jason, Training::Cardio);
+    advance(game, 12);
+    REQUIRE(jason.cardio == 2 && game.training[Jason].level[Training::Cardio] == 3);
+    game.resetEffects();
+    REQUIRE(!game.profile.fedAndRested && !game.profile.preventSkillDecay);
+    events = original;
+    owner.sleep = events.slots[0].time;
+    owner.meal = events.slots[1].time;
+    advance(game, 12);
+    REQUIRE(events == original);
     keys.menu.unload();
 }
 
@@ -1763,12 +1868,18 @@ static void parachutePolicy(const fs::path& folder) {
     Keyboard keys(game);
     keys.press(VK_F2);
     keys.clickLabel("Player");
+    keys.press(VK_END);
     keys.clickLabel("Parachute");
     keys.frame(700);
     REQUIRE(keys.seen("Always") && Profile::read(game.path).parachute == KeepParachute);
     REQUIRE(scene.grants == 1 && itemCount(game.player, parachuteItem) == 1);
+    REQUIRE(!scene.records[25].worn && !scene.lastGuid);
+    scene.records[25].worn = true;
     advance(game, 20);
-    REQUIRE(scene.grants == 1);
+    REQUIRE(scene.grants == 1 && scene.records[25].worn && !scene.lastGuid);
+    scene.records[25].worn = false;
+    advance(game, 10);
+    REQUIRE(!scene.records[25].worn && !scene.lastGuid && scene.grants == 1);
     scene.records[25] = {};
     scene.saving = true;
     advance(game, 8);
@@ -1788,6 +1899,50 @@ static void parachutePolicy(const fs::path& folder) {
     scene.vehicles[1].airborne = false;
     advance(game, 6);
     REQUIRE(scene.lastGuid == 26 && !itemCount(game.player, parachuteItem));
+    scene.records[25] = {26, parachuteItem, 2};
+    advance(game, 8);
+    REQUIRE(!scene.records[25].id);
+    scene.flowTicking = false;
+    scene.flowAvailable = false;
+    keys.clickLabel("Parachute");
+    keys.frame(700);
+    REQUIRE(keys.seen("Soft never") && Profile::read(game.path).parachute == SoftNoParachute);
+    REQUIRE(scene.grants == 2 && !itemCount(game.player, parachuteItem));
+    scene.flowAvailable = true;
+    scene.flowRunning = false;
+    advance(game, 8);
+    REQUIRE(scene.grants == 2);
+    scene.flowRunning = true;
+    scene.flowBusy = true;
+    advance(game, 8);
+    REQUIRE(scene.grants == 2);
+    scene.flowBusy = false;
+    advance(game, 20);
+    REQUIRE(scene.grants == 3 && itemCount(game.player, parachuteItem) == 1 && !scene.records[25].worn);
+    scene.records[25] = {};
+    scene.parachuteState = 2;
+    advance(game, 8);
+    REQUIRE(scene.grants == 3);
+    scene.parachuteState = -1;
+    advance(game, 8);
+    REQUIRE(scene.grants == 4 && itemCount(game.player, parachuteItem) == 1);
+    scene.flowTicking = true;
+    scene.flowBusy = true;
+    advance(game, 10);
+    REQUIRE(itemCount(game.player, parachuteItem) == 1);
+    scene.flowBusy = false;
+    scene.vehicles[1].airborne = true;
+    advance(game, 10);
+    REQUIRE(itemCount(game.player, parachuteItem) == 1);
+    scene.vehicles[1].airborne = false;
+    advance(game, 10);
+    REQUIRE(!itemCount(game.player, parachuteItem));
+    scene.flowTicking = false;
+    scene.transaction = 3;
+    advance(game, 12);
+    REQUIRE(scene.grants == 5 && !scene.fallbackGrants && !itemCount(game.player, parachuteItem));
+    scene.transaction = 0;
+    scene.flowTicking = true;
     scene.records[25] = {26, parachuteItem, 2};
     advance(game, 8);
     REQUIRE(!scene.records[25].id);
@@ -2596,6 +2751,50 @@ static void submenuArrows() {
     keys.menu.unload();
 }
 
+static void firstPerson(const fs::path& folder) {
+    auto game = start();
+    game.path = folder / "view.ini";
+    scene.artwork = true;
+    Keyboard keys(game);
+    keys.press(VK_F2);
+    keys.clickLabel("Player");
+    keys.clickLabel("First person", 4);
+    keys.clickArt("K");
+    keys.press(VK_F2);
+    keys.press('K', VK_CONTROL);
+    advance(game, 10);
+    REQUIRE(game.camera.firstPerson && Profile::read(game.path).firstPerson && scene.firstPersonRequests == 1);
+    scene.car = 10;
+    advance(game, 5);
+    REQUIRE(!game.camera.firstPerson && game.profile.firstPerson && scene.viewReleases == 1);
+    scene.car = 0;
+    scene.camera = false;
+    advance(game, 3);
+    REQUIRE(scene.firstPersonRequests == 1 && !scene.renderRequests);
+    scene.camera = true;
+    advance(game, 3);
+    REQUIRE(game.camera.firstPerson && scene.firstPersonRequests == 2);
+    keys.press('K', VK_CONTROL);
+    advance(game, 10);
+    REQUIRE(!game.camera.firstPerson && !Profile::read(game.path).firstPerson && scene.viewReleases == 2);
+    keys.press('K', VK_CONTROL);
+    advance(game, 2);
+    game.recoverCamera();
+    advance(game, 10);
+    REQUIRE(!game.profile.firstPerson && !game.camera.firstPerson && !game.camera.checkAt && scene.viewRequests == 1);
+    keys.press('K', VK_CONTROL);
+    advance(game, 2);
+    REQUIRE(game.camera.firstPerson);
+    game.resetEffects();
+    REQUIRE(!game.camera.firstPerson && !game.profile.firstPerson);
+    const auto attempts = scene.firstPersonRequests;
+    scene.camSupported = false;
+    keys.press('K', VK_CONTROL);
+    advance(game, 10);
+    REQUIRE(!game.camera.firstPerson && !game.profile.firstPerson && scene.firstPersonRequests == attempts + 1);
+    keys.menu.unload();
+}
+
 static void cameraRecovery(const fs::path& folder) {
     auto game = start();
     game.path = folder / "camera.ini";
@@ -2681,6 +2880,28 @@ static void cameraRecovery(const fs::path& folder) {
     keys.menu.unload();
 }
 
+static void renderers(const fs::path& folder) {
+    REQUIRE(!Renderer::detect().native);
+    for (const auto name : {L"tequila_native.dll", L"hustler_game.dll"}) {
+        const auto file = folder / name;
+        for (const bool patched : {false, true}) {
+            fs::copy_file(patched ? TEST_RENDERER : TEST_ENGINE, file, fs::copy_options::overwrite_existing);
+            const auto module = LoadLibraryW(file.c_str());
+            REQUIRE(module);
+            const auto renderer = Renderer::detect();
+            REQUIRE(renderer.native && (renderer.refreshVertices != nullptr) == patched && (renderer.suppressVignette != nullptr) == patched);
+            if (patched) {
+                REQUIRE(renderer.refreshVertices(0x100000010, 0x200000020));
+                renderer.suppressVignette(true);
+                REQUIRE(scene.vignetteHidden);
+                renderer.suppressVignette(false);
+                REQUIRE(!scene.vignetteHidden);
+            }
+            REQUIRE(FreeLibrary(module) && !Renderer::detect().native);
+        }
+    }
+}
+
 static void vignetteRemoval(const fs::path& folder) {
     const auto path = folder / "vignette.ini";
     SetEnvironmentVariableW(L"LARP_VIGNETTE", L"0");
@@ -2729,7 +2950,7 @@ static void vignetteRemoval(const fs::path& folder) {
         Runtime game;
         game.path = path;
         game.profile.noVignette = true;
-        game.suppressVignette = [](bool hide) { changes.push_back(hide); };
+        game.renderer.suppressVignette = [](bool hide) { changes.push_back(hide); };
         advance(game, 12);
         REQUIRE(changes == std::vector<bool>{true});
         Keyboard keys(game);
@@ -3155,9 +3376,9 @@ static void controls(const fs::path& folder) {
         REQUIRE(game.blocked && keys.seen("Story mode") && keys.seen("1 / "));
     }
     keys.press(VK_RETURN);
-    REQUIRE(keys.seen("Full health") && keys.seen("Skills"));
+    REQUIRE(keys.seen("Full health") && keys.seen("First person"));
     keys.press(VK_END);
-    REQUIRE(keys.seen("Recover camera"));
+    REQUIRE(keys.seen("Skills") && keys.seen("Recover camera"));
     keys.press(VK_ESCAPE);
     for (DWORD key : {VK_F3, VK_F4, VK_F5, VK_F6, VK_OEM_3}) keys.press(key);
     REQUIRE(game.blocked && keys.seen("Story mode") && !scene.reports);
@@ -5293,7 +5514,7 @@ int main(int argc, char** argv) {
                 {"clothing_slots", [&] { clothingSlots(folder); }}, {"found_accessories", [&] { foundAccessories(folder); }},
                 {"wardrobe_removal", wardrobeRemoval}, {"take_off_outfit", takeOffOutfit},
                 {"personal_vehicles", personalVehicles}, {"partner_heat", partnerHeat},
-                {"wanted_locks", [&] { wantedLocks(folder); }}, {"shared_effects", [&] { sharedEffects(folder); }}, {"training", trainingLevels},
+                {"wanted_locks", [&] { wantedLocks(folder); }}, {"shared_effects", [&] { sharedEffects(folder); }}, {"training", [&] { trainingLevels(folder); }},
                 {"screenshot_keys", screenshotKeys}, {"keyboard_messages", keyboardMessages},
                 {"inventory", [&] { inventoryActions(folder); }}, {"inventory_removal", inventoryRemoval},
                 {"travel_directions", travelDirections}, {"travel_landing", travelLanding}, {"saved_locations", [&] { savedTravel(folder); }},
@@ -5302,7 +5523,8 @@ int main(int argc, char** argv) {
                 {"whole_looks", [&] { wholeLooks(folder); }}, {"body_presets", [&] { bodyPresets(folder); }},
                 {"character_bodies", [&] { characterBodies(folder); }},
                 {"player_size", playerSize}, {"reset_effects", [&] { resetEffects(folder); }}, {"submenu_arrows", submenuArrows},
-                {"camera_recovery", [&] { cameraRecovery(folder); }}, {"vignette", [&] { vignetteRemoval(folder); }},
+                {"first_person", [&] { firstPerson(folder); }}, {"camera_recovery", [&] { cameraRecovery(folder); }},
+                {"renderers", [&] { renderers(folder); }}, {"vignette", [&] { vignetteRemoval(folder); }},
                 {"profiles", [&] { persistence(folder); }}, {"appearance", [&] { appearance(folder); }},
                 {"player_world", metersAndWorld}, {"reserve_ammo", reserveAmmo}, {"rifle_throwable_ammo", rifleAndThrowableAmmo},
                 {"parachute", [&] { parachutePolicy(folder); }}, {"economy_wardrobe", moneyAndWardrobe}, {"balances", [&] { balances(folder); }},

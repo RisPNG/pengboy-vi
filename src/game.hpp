@@ -134,9 +134,9 @@ struct Nitrous {
     void release();
 };
 
-struct CameraRecovery {
+struct CameraState {
     uint64_t checkAt = 0, releaseAt = 0;
-    bool thirdPerson = false;
+    bool thirdPerson = false, firstPerson = false;
 };
 
 enum class PoliceAction { Observe, Set, Lock, Clear };
@@ -312,7 +312,7 @@ struct Training {
     bool ambiguous = false;
     uint64_t next = 0;
 
-    void refresh(int character, uint64_t now);
+    void refresh(int character, uint64_t now, const Toggles& assists = {});
 };
 
 struct MoneyLimits {
@@ -333,6 +333,16 @@ struct AccountState {
 };
 
 enum class BankResult { Submitted, NotReady, Declined, Unsupported, Fault };
+enum class StoryPhase { Unknown, FreeRoam, Mission };
+
+struct Renderer {
+    using VertexRefresh = bool (WINAPI*)(uint64_t, uint64_t);
+    bool native = false;
+    VertexRefresh refreshVertices = nullptr;
+    void (WINAPI *suppressVignette)(bool) = nullptr;
+
+    static Renderer detect();
+};
 
 struct Runtime {
     Profile profile;
@@ -340,24 +350,26 @@ struct Runtime {
     bool supported = false, dirty = false;
     uint64_t now = 0, nextSave = 0;
     uint64_t nextStats = 0, nextFuel = 0, nextParachute = 0;
+    ParachuteMode lastParachute = StoryParachute;
     uint64_t nextTime = 0, nextWeather = 0, nextMoney = 0, gradeAt = 0;
     uint64_t readyAt = 0;
     Ped player;
     int lead = -1;
     bool ready = false, saving = false;
     bool blocked = false, watchLooks = false;
-    bool roaming = false, playing = false, storyIdle = false;
+    bool roaming = false, playing = false;
+    StoryPhase phase = StoryPhase::Unknown;
     uint64_t nextFlow = 0;
     std::array<PlayerEffects, Leads> players{};
     Ped partner;
     PoliceStatus police;
     PoliceHeat heat;
-    CameraRecovery camera;
+    CameraState camera;
     std::optional<TripState> travel;
     std::optional<Place> previousPlace;
     uint64_t inventoryRevision = 0;
     bool inventoryBusy = false;
-    void (WINAPI *suppressVignette)(bool) = nullptr;
+    Renderer renderer;
     bool vignetteRemovedAtLaunch = false;
     std::deque<Job> jobs;
     std::array<CannonShot, Leads> cannons;
@@ -366,7 +378,7 @@ struct Runtime {
     uint64_t noticeUntil = 0;
     int reveal = -1;
     LocationHud location;
-    Training training;
+    std::array<Training, Leads> training;
     MoneyLimits moneyLimits;
     std::array<AccountState, Accounts> funds{};
     std::array<bool, Leads> walletRestored{};
@@ -404,11 +416,12 @@ struct Runtime {
     bool canRecoverCamera() const;
     void recoverCamera();
     void releaseWanted();
-    bool storyAllowsAssists();
+    StoryPhase storyPhase();
+    ParachuteMode parachutePolicy();
     void updatePolice(PoliceAction action, int step = 0);
     void teleport(Trip kind, size_t slot = 0);
     void updateTravel(bool cancel);
-    void changeInventory(const Job& job, bool maintainParachute);
+    void changeInventory(const Job& job, ParachuteMode policy);
     void scanVehicles(Service request, int budget, VehicleAction shown = {});
     void vehicleService(Service request, VehicleAction shown = {});
     void maintainVehicle();

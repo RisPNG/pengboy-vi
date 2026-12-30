@@ -109,7 +109,8 @@ struct Storage {
 };
 }
 
-void Runtime::changeInventory(const Job& job, bool maintainParachute) {
+void Runtime::changeInventory(const Job& job, ParachuteMode policy) {
+    const bool maintainParachute = policy != StoryParachute;
     const bool weapon = job.type == JobType::GiveWeapon || job.type == JobType::RemoveWeapon;
     const bool armor = job.type == JobType::WearArmor || job.type == JobType::RemoveArmor;
     const bool remove = job.type == JobType::RemoveWeapon || job.type == JobType::RemoveItem || job.type == JobType::RemoveArmor;
@@ -120,13 +121,12 @@ void Runtime::changeInventory(const Job& job, bool maintainParachute) {
     if (!maintainParachute && key == parachuteItem && profile.parachute != StoryParachute)
         return tell("Set Player > Parachute to Story for manual changes.");
     if (closet.running) return tell("Stop wardrobe changes before editing inventory.");
-    const int mode = profile.parachute;
     if (maintainParachute) nextParachute = now + 15000;
     const std::string name = armor ? "Body armor" : choice->name;
     const auto revision = inventoryRevision;
     const auto active = [&] {
         return inventoryRevision == revision && ready && !saving && player == job.actor && lead == job.lead &&
-            (!maintainParachute || (roaming && profile.parachute == mode));
+            (!maintainParachute || parachutePolicy() == policy);
     };
     if (job.type == JobType::GiveWeapon) {
         const bool received = giveWeapon(job.actor, key) != FALSE;
@@ -148,7 +148,8 @@ void Runtime::changeInventory(const Job& job, bool maintainParachute) {
         std::fill_n(items.begin(), quantity, key);
         const int result = addInventoryItems(job.actor, items.data(), quantity);
         if (result != 0 && result != 3) return tell("Inventory transaction unavailable. Nothing added.");
-        for (int attempt = 0; attempt < 2; ++attempt) {
+        const int attempts = maintainParachute ? 1 : 2;
+        for (int attempt = 0; attempt < attempts; ++attempt) {
             if (attempt) {
                 if (itemCount(job.actor, key) == before) giveItem(job.actor, key, quantity);
                 if (!active()) return;

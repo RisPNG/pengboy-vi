@@ -27,7 +27,7 @@ inline constexpr const char* locks[] = {"Face", "Tone", "Hair", "Facial hair", "
 inline constexpr std::span completeLook{lookParts};
 inline constexpr auto lookOnly = completeLook.first<ClothingLock>();
 enum LocationMode { OriginalBanners, OnEntry, Always, LocationModes };
-enum ParachuteMode { StoryParachute, KeepParachute, NoParachute, ParachuteModes };
+enum ParachuteMode { StoryParachute, KeepParachute, NoParachute, SoftNoParachute, ParachuteModes };
 
 struct Piece {
     Key item = 0, pack = 0, fit = 0;
@@ -81,7 +81,8 @@ struct Balance {
 
 struct Toggles {
     bool health = false, invincible = false, stamina = false, focus = false, ammo = false, air = false;
-    bool noVignette = false;
+    bool noVignette = false, firstPerson = false;
+    bool fedAndRested = false, preventSkillDecay = false;
     bool fuel = false, autoNitrous = false, nitrous = false, speedometer = false;
     bool operator==(const Toggles&) const = default;
 };
@@ -144,6 +145,9 @@ inline constexpr Switch switches[] = {
     {"air", "Never drown", "Keep selected characters breathing underwater. Release this to resume normal swimming.", &Toggles::air},
     {"noVignette", "Remove vignette", "Hide dark edges, including when aiming or moving fast. Off restores your F10 picture settings.", &Toggles::noVignette, Switch::Renderer},
     {"invincible", "Invincible", "Block damage to selected characters. Full health refills health separately.", &Toggles::invincible},
+    {"fedAndRested", "Stay fed and rested", "Keep sleep and nutrition satisfied without eating, changing calories or skipping time.", &Toggles::fedAndRested},
+    {"preventSkillDecay", "Prevent skill decay", "Keep Strength and Cardio workout windows open. Workouts and manual skill edits still count.", &Toggles::preventSkillDecay},
+    {"firstPerson", "First person", "Switch to first person on foot. Turn off to restore the normal camera. Pauses in vehicles and scripted scenes.", &Toggles::firstPerson},
     {"fuel", "Infinite fuel", "Tops up the vehicle you are in. Other vehicles keep their fuel.", &Toggles::fuel, Switch::Vehicle},
     {"autoNitrous", "Auto-fit nitrous", "Fit a temporary kit in each vehicle you enter. Keep existing boost parts. Accelerate and press L3 or the horn key.", &Toggles::autoNitrous, Switch::Vehicle},
     {"nitrous", "Infinite nitrous", "Keep nitrous full. Without Auto-fit, cars with no kit get temporary capacity while you drive.", &Toggles::nitrous, Switch::Vehicle},

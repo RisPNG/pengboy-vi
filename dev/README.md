@@ -18,9 +18,10 @@ The plugin still builds against the 0.29.2 SDK. The newer loader reduces the tim
 | `mods\PengBoy.asi` | The trainer |
 | `mods\PengBoy\assets` | Menu icons, HUD artwork, and keyboard and mouse prompts |
 | `mods\PengBoy\profile.ini` | Preferences, shortcuts, saved locations, and looks for both leads |
+| `mods\compat\pengboy\profile.ini` under the Tequila directory | Reserves F2, F3, and F4 for the plugin on Tequila |
 | `mods\ViceHook.log` | Loader messages and the Peng Boy version |
 
-To start with default preferences, close the game and rename `profile.ini`. To disable the plugin, rename `PengBoy.asi` to `PengBoy.asi.disabled`. To remove it, keep a copy of your profile, then remove the plugin and its `PengBoy` directory. Other plugins may still need ViceHook.
+To start with default preferences, close the game and rename `mods\PengBoy\profile.ini`. To disable the plugin, rename `PengBoy.asi` to `PengBoy.asi.disabled`. To remove it, keep a copy of your profile, then remove the plugin and its `PengBoy` directory. On Tequila, also remove the Peng Boy [key profile](#tequila). Other plugins may still need ViceHook.
 
 Loading an earlier save can undo game progress. Active locks in the trainer profile apply again when that save loads. Release them first if you want the appearance, money, or other values in the earlier save.
 
@@ -84,8 +85,9 @@ Soft and **Time & weather > Clock > System** wait for ViceHook to report that th
 
 ### Camera and screen edges
 
-- **Player > Recover camera** is a one-time action for a view stuck after a scene. Use it once you are back in free roam. It releases a rendering script camera and streaming focus, briefly requests third person on foot, then checks the view after giving control back. It leaves movement, collision, and vehicle view preferences alone. It can interrupt scripted shots if used during a scene. If another mod keeps forcing first person, switch that off first. Press **Tab** on the row to bind a key you can use when the gameplay camera is stuck.
-- **Player > Remove vignette** hides the usual dark corners, the edge gradient and the vignette when aiming or moving fast. With [Anachronic 1.0.3+pengboy.2](#anachronic), switch it on and off during play. Turning it off returns control to your current **F10 > Picture** preferences. Peng Boy remembers the switch across launches.
+- **Player > First person** switches the on-foot view. Turn it off to return control to the game. It releases the view in vehicles and scripted scenes and resumes when you are on foot again. Press **Tab** on the option to assign a shortcut.
+- **Player > Recover camera** is a one-time action for a view stuck after a scene. Use it once you are back in free roam. It turns off **First person**, releases a rendering script camera and streaming focus, briefly requests third person on foot, then checks the view after giving control back. It leaves movement, collision, and vehicle view preferences alone. It can interrupt scripted shots if used during a scene. If another mod keeps forcing first person, switch that off first. Press **Tab** on the row to bind a key you can use when the gameplay camera is stuck.
+- **Player > Remove vignette** hides the usual dark corners, the edge gradient and the vignette when aiming or moving fast. With [Tequila 1.0.0+pengboy.1](#tequila) or [Anachronic 1.0.3+pengboy.2](#anachronic), switch it on and off during play. Turning it off returns control to your current **F10 > Picture** preferences. Peng Boy remembers the switch across launches.
 
 On this renderer, remove any launcher block that sets `LARP_VIGNETTE`, `LARP_DARK_EDGES` and `LARP_AIM_VIGNETTE` from `noVignette`. Otherwise the launcher can start all three effects disabled even when you turn the override off.
 
@@ -136,7 +138,7 @@ Your trainer profile keeps looks and locks for each lead across saves and restar
 
 **Head item** replaces the whole head piece and can change the colour at the neck. To go back to face shaping, choose **Use original head**, let the game put it back, then select the donor under **Face features** again.
 
-Face transfer and numerical tone work on VODKA 0.9.0 and 0.9.1 and on [Anachronic with the matching renderer patch](#anachronic). Face transfer loads a hidden donor briefly, copies compatible facial geometry in memory, and removes the donor. The plugin checks the character, mesh, and renderer before each update. Numerical tone uses additional colour layers in memory. If **Unavailable** or **Renderer unavailable** persists, leave that lock off. Check the log and select the feature again in free roam once loading finishes. Both effects leave game files intact.
+Face transfer and numerical tone work on VODKA 0.9.0 and 0.9.1, [patched Tequila 1.0.0](#tequila), and [patched Anachronic](#anachronic). Face transfer loads a hidden donor briefly, copies compatible facial geometry in memory, and removes the donor. The plugin checks the character, mesh, and renderer before each update. Numerical tone uses additional colour layers in memory. If **Unavailable** or **Renderer unavailable** persists, leave that lock off. Check the log and select the feature again in free roam once loading finishes. Both effects leave game files intact.
 
 The plugin checks the active character, the other lead, and matching actors dressed by the game. It checks for the selected item before removing another item in the same slot. It checks hair and dye before face geometry. A transferred hair lock without a saved item learns the first stable salon style on the active lead. A clothing lock can replace a required mission uniform. Release it for dress-code objectives. Reapplying a change can take time while assets stream. A pre-rendered sequence, different model, hat variant, animation, or script that keeps replacing the same piece can still look different. A lock cannot edit a recorded scene.
 
@@ -144,10 +146,12 @@ The plugin checks the active character, the other lead, and matching actors dres
 
 - **Player > Full health** refills health after nonlethal damage. **Invincible** independently blocks damage. **Effect targets** defaults to **Both leads** for player assists and Fun bullets when the other lead is present. **Player only** limits these effects to the controlled lead. Stamina, focus, and reserve ammo update separately for each supported character. Focus needs the game to expose an enabled ability.
 - **Player > Infinite stamina** stops normal stamina drain and tops up the meter to each character’s current maximum every frame. Turning it off releases the changes Peng Boy made to the drain rate and the stamina flag. Timing, injuries and workout rules still apply.
+- **Player > Stay fed and rested** refreshes the last meal and sleep times after 12 in-game hours. The game updates the status on its next simulation tick. The option leaves food, calories, weight, and the game clock alone.
+- **Player > Prevent skill decay** extends the Strength and Cardio deadlines when the workout window has 36 in-game hours or less left. You can still gain levels, earn rewards, and lower a skill manually. Focus has no matching workout deadline. Both options follow **Effect targets**, wait for the character simulation to resume, and skip any timer they cannot identify. Switching them off stops future changes. The game can save the updated times.
 - **Player > Skills** edits one character at a time. Choose **Jason** or **Lucia**. Use the arrows to preview a level, then select the skill to apply it. **Max all skills** raises regular skills to level 4 for that character. Lucia can select Strength 5 separately for her special build. Max all leaves this level in place. Save the game to keep your changes. Loading another save uses its own levels.
 - A level change clears the points and workouts towards the next level for that skill. Each regular Strength level changes the health rank by 10 and affects muscle. Each Cardio level changes the stamina rank by 10. Peng Boy adjusts the current rank and its limit together, so the meter updates during play and any existing gap stays the same. The game scales those ranks for the HUD. Lucia’s extra Strength level adds no health. The game may update her build the next time she changes clothes. A body lock can override the visible result.
 - **Player > Infinite reserve ammo** keeps spare rounds and carried throwables stocked. Magazine counts still fall as you fire. Reload normally. The game’s inventory flag covers weapon changes. Peng Boy also checks the equipped ammo type, weapon records, and carried throwables. Turning it off releases the flag set by Peng Boy and stops refills. Ammo already supplied stays in your inventory.
-- **Player > Parachute** follows the character you control across switches and saves. **Always** replaces a missing parachute. **Never** removes it on the ground, including a replacement issued by the story. **Story** stops automatic changes and lets you give or remove one manually. Use Story for missions that need a parachute. Changes to inventory can be saved with the game.
+- **Player > Parachute** follows the character you control across switches and saves. **Story** stops automatic changes and lets you give or remove a parachute manually. **Always** restocks one when missing. The game's **Show** and **Hide** controls in Items govern its appearance. **Never** removes it on the ground, including a replacement issued by the story. **Soft never** stocks one throughout every detected mission and removes it on the ground in free roam. It waits through a transition or an unreadable mission state. Neither removal mode takes an active parachute away mid-jump. Changes to inventory can be saved with the game.
 - **Relationship & professionalism** has one shared relationship target and separate criminal profiles. Set the profile and enable the lock for each character. If the story blocks changes, the menu waits.
 - **Vehicles** services the vehicle you are in or the nearest vehicle within 12 metres. Repair also cleans it. **Unlock** releases the doors and ignition only. **Remove vehicle security** performs the full cleanup described above. Choose a vehicle to spawn it in front of you. The speedometer supports km/h, mph, or both and a choice of corners.
 - **Vehicles > Unlock vehicle mods** makes standard parts, kits, and liveries available for purchase. This includes rewards for races, challenges, and discovering vehicles. In free roam, confirm once, wait for the final check, then reopen the shop. Each shop still has its own stock, the part must fit your vehicle, and you pay the usual price. If the check stops, run it again in free roam. Peng Boy skips rewards you already have. Save the game to keep its own rewards. When a reward also includes cash or other items, Peng Boy opens just the part for the current session. Run the option again if it locks after loading. Race results, story progress, and edition bonuses stay as they were.
@@ -234,6 +238,22 @@ To undo the transfer, close the game, disable Peng Boy and keep a copy of the cu
 
 For a [bug report](https://github.com/RisPNG/pengboy-vi/issues), include the version in **Settings > Profile**, the game and loader versions, and the steps that reproduce it. If a log helps, share the relevant lines after removing personal paths. Keep saves and profiles private.
 
+## Tequila
+
+Use the same `PengBoy.asi` with [Tequila 1.0.0](https://github.com/recompdev/tequila/releases/tag/v1.0.0). The installer reserves F2, F3, and F4 by copying `mods\compat\pengboy\profile.ini` from the ZIP into the Tequila directory. For a manual installation, place that file at `mods\compat\pengboy\profile.ini` relative to the main `tequila.exe`, or at `bin\mods\compat\pengboy\profile.ini` when the main executable is in `bin`. Keep your personal settings in `mods\PengBoy\profile.ini` beside ViceHook.
+
+The stock renderer can load the menu. Face transfer and live vignette control need the two exports in [the Tequila 1.0.0 patch](tequila-1.0.0.patch). If you already use `1.0.0+pengboy.1`, keep your renderer. To build it yourself, start with the matching source and the upstream Windows build prerequisites. Place the patch beside the `native` directory and run these commands from inside `native` using the Rust toolchain specified in `rust-toolchain.toml`.
+
+```powershell
+git apply --check ../tequila-1.0.0.patch
+git apply ../tequila-1.0.0.patch
+$env:TEQUILA_BUILD_ID = '1.0.0+pengboy.1'
+cargo test --locked -p tequila-pc --lib -- engine::effects::tests render::buffers::tests --test-threads=1
+cargo build --release --locked -p tequila-game --lib
+```
+
+Close the game and back up the original `native\tequila_native.dll` in the Tequila installation. Replace it with `target\release\tequila_native.dll` from the build. An upstream update can replace this DLL. Use a matching patch for the new version before enabling face transfer again.
+
 ## Anachronic
 
 The stock renderer can load Peng Boy and adjust skin tone. Face transfer also needs the renderer to update its copy of the edited vertices. Each patch adds `hustler_refresh_vertices_v1`, which checks that a live buffer still covers the requested range before it copies any bytes. Peng Boy rolls back an edit if the renderer declines it. VODKA 0.9.0 and 0.9.1 keep their original checks.
@@ -258,7 +278,7 @@ $env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$($PWD.Path)=."
 cargo build --release --locked --offline -p hustler-game --lib
 ```
 
-Close the game before replacing `bin\hustler_game.dll` with `target\release\hustler_game.dll`. Keep the original available for rollback. Use only the matching Anachronic build. Run the normal preparation for that build on your own PC. The standalone trainer ZIP contains the plugin and both patches. The installer leaves the installed renderer alone.
+Close the game before replacing `bin\hustler_game.dll` with `target\release\hustler_game.dll`. Keep the original available for rollback. Use only the matching Anachronic build. Run the normal preparation for that build on your own PC. The standalone trainer ZIP includes both Anachronic patches. The installer leaves the installed renderer alone.
 
 The shared launcher selects the prompt set with `LARP_PROMPTS` and enables `LARP_NATIVE_PC_CONFIG=1`. **Pause > PC Config > Controls > Mouse and keyboard** and **F10 > Keys and mouse** show the selected prompt set. Use the **KB/M** tabs beside **Controls** to check the current assignments. Edit them in F10 and reopen PC Config to see the changes. The controller layout in the standard game settings still describes the gamepad.
 
@@ -279,7 +299,7 @@ The project pins CMake, Python, and PowerShell. The build uses C++20, the static
 - `mise exec -- build\tests\Release\story.exe all` runs the gameplay scenarios together. For a single case, replace `all` with a scenario name such as `vehicle_targeting` or `repeated_clothing`.
 - `mise run package` runs the build and tests, then writes the standalone Windows ZIP and its SHA-256 file to `dist`.
 
-The scenarios exercise appearance changes, save slot handling, keyboard and mouse ownership, controller input, vehicle selection, police searches, inventory transactions, and teleport landing checks. They check skill rewards for each character, failed edits, stamina after a change in drain rate, and saving accessories with a look. They also check delayed witness reports, automatic fire, ammo after weapon changes, and parachute use during jumps. The balance tests cover save loads, character switches, raised limits, and delayed or rejected payments. The bank test splits a transfer across checking slots and verifies cancellation if one part fails. The transfer test creates temporary profiles and checks the backup and rollback conditions. The menu preview in the main README uses the simulator's drawing calls. Fonts and spacing may differ in the game.
+The scenarios exercise appearance changes, save slot handling, keyboard and mouse ownership, controller input, vehicle selection, police searches, inventory transactions, and teleport landing checks. They check native renderer detection, first-person camera handover, skill rewards for each character, workout deadlines, meal and sleep times, failed edits, stamina after a change in drain rate, and saving accessories with a look. They also check delayed witness reports, automatic fire, ammo after weapon changes, and parachute stock across missions, free roam, and jumps. The balance tests cover save loads, character switches, raised limits, and delayed or rejected payments. The bank test splits a transfer across checking slots and verifies cancellation if one part fails. The transfer test creates temporary profiles and checks the backup and rollback conditions. The menu preview in the main README uses the simulator's drawing calls. Fonts and spacing may differ in the game.
 
 These checks cannot establish frame rate, rendering quality, or mission compatibility in the game. For a live check, use a spare save. Open the menu, change a look, switch characters, and check it again after sleeping, completing a scene, and reloading. Restore the original profile when you finish.
 
@@ -288,7 +308,7 @@ These checks cannot establish frame rate, rendering quality, or mission compatib
 | Location | Responsibility |
 | --- | --- |
 | `src/plugin.cpp`, `src/game.cpp` | ViceHook entry points, game state, and work scheduled across frames |
-| `src/training.cpp` | Story character skills, exercise progress and fitness rewards |
+| `src/training.cpp` | Story character skills, exercise progress, fitness rewards, sleep, and nutrition |
 | `src/menu.cpp`, `src/input.cpp`, `src/overlay.cpp` | Menu pages, shortcuts, mouse input, and drawing |
 | `src/profile.cpp` | Loading preferences and replacing the profile after a successful write |
 | `src/appearance.cpp`, `src/face.cpp`, `src/skin.cpp` | Clothing, barber selections, body controls, face transfer, and skin layers |

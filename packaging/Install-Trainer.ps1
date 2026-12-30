@@ -38,7 +38,7 @@ foreach ($path in 'PengBoy.asi', 'PengBoy\README.md', 'PengBoy\LICENSE', 'PengBo
 if ((Resolve-Path -LiteralPath $inputFiles).Path -eq $mods) {
     throw 'The package is already in the game directory.'
 }
-if (Get-Process -Name 'vodka','larp','game_scarlett_master' -ErrorAction SilentlyContinue) {
+if (Get-Process -Name 'tequila','tequila-native','vodka','larp','game_scarlett_master' -ErrorAction SilentlyContinue) {
     throw 'Save and close the game before installing.'
 }
 $upgrade = Test-Path -LiteralPath $legacy -PathType Leaf
@@ -46,10 +46,20 @@ $payload = @(Get-Item -LiteralPath $source, (Join-Path $trainer 'README.md'), (J
 $payload += Get-ChildItem -LiteralPath (Join-Path $trainer 'dev') -File | Where-Object { $_.Extension -in '.md', '.png', '.patch' }
 $payload += Get-ChildItem -LiteralPath (Join-Path $trainer 'licenses') -File
 $payload += Get-ChildItem -LiteralPath (Join-Path $trainer 'assets') -Recurse -Filter '*.png' -File
+$keyProfile = Join-Path $inputFiles 'compat\pengboy\profile.ini'
+$tequilaMods = $null
+foreach ($runtime in $game, (Join-Path $game 'bin')) {
+    if ((Test-Path -LiteralPath "$runtime\tequila.exe" -PathType Leaf) -or (Test-Path -LiteralPath "$runtime\native\tequila_native.dll" -PathType Leaf)) {
+        $tequilaMods = Join-Path $runtime 'mods'
+        $payload += Get-Item -LiteralPath $keyProfile
+        break
+    }
+}
 if ((Test-Path -LiteralPath $legacyProfile -PathType Leaf) -and !(Test-Path -LiteralPath (Join-Path $mods $profile))) {
     $payload += Get-Item -LiteralPath $legacyProfile
 }
 $action = 'Install Peng Boy with its icons, prompts and manual'
+if ($tequilaMods) { $action += " and reserve F2, F3 and F4 in $tequilaMods\compat\pengboy" }
 if ($upgrade) { $action += ' and back up VictoryTrainer.asi' }
 if (!$PSCmdlet.ShouldProcess($mods, $action)) { return }
 
@@ -61,28 +71,27 @@ try {
     }
     foreach ($file in $payload) {
         $relative = if ($file.FullName -eq $legacyProfile) { $profile } else { $file.FullName.Substring($inputFiles.Length + 1) }
-        $destination = Join-Path $mods $relative
+        $parent = if ($file.FullName -eq $keyProfile) { $tequilaMods } else { $mods }
+        $destination = Join-Path $parent $relative
+        $prior = Join-Path $backup $relative
         if (Test-Path -LiteralPath $destination -PathType Leaf) {
             if ((Get-FileHash -LiteralPath $destination).Hash -eq (Get-FileHash -LiteralPath $file.FullName).Hash) { continue }
-            $prior = Join-Path $backup $relative
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $prior) | Out-Null
             Copy-Item -LiteralPath $destination -Destination $prior
         }
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
-        $written += $relative
+        $written += [pscustomobject]@{ Destination = $destination; Prior = $prior }
         Copy-Item -LiteralPath $file.FullName -Destination $destination -Force
         if ((Get-FileHash -LiteralPath $destination).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
             throw "Verification failed for $relative"
         }
     }
 } catch {
-    foreach ($relative in $written) {
-        $destination = Join-Path $mods $relative
-        $prior = Join-Path $backup $relative
-        if (Test-Path -LiteralPath $prior -PathType Leaf) {
-            Copy-Item -LiteralPath $prior -Destination $destination -Force
-        } elseif (Test-Path -LiteralPath $destination -PathType Leaf) {
-            Remove-Item -LiteralPath $destination -Force
+    foreach ($file in $written) {
+        if (Test-Path -LiteralPath $file.Prior -PathType Leaf) {
+            Copy-Item -LiteralPath $file.Prior -Destination $file.Destination -Force
+        } elseif (Test-Path -LiteralPath $file.Destination -PathType Leaf) {
+            Remove-Item -LiteralPath $file.Destination -Force
         }
     }
     if ($upgrade -and (Test-Path -LiteralPath $retired -PathType Leaf) -and !(Test-Path -LiteralPath $legacy)) {

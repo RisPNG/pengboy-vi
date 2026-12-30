@@ -1,7 +1,6 @@
 #include "game.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -170,8 +169,7 @@ namespace {
 constexpr uint64_t storyHeader = 0x03d6c42600004042ULL;
 struct Window { uintptr_t cpu, size, gpu; };
 struct VertexUpload {
-    using Native = bool (WINAPI*)(uint64_t, uint64_t);
-    Native native = nullptr;
+    Renderer::VertexRefresh native = nullptr;
     void (__fastcall* streamed)(const Window*, uint64_t, uint64_t) = nullptr;
     Window window{};
 
@@ -179,21 +177,20 @@ struct VertexUpload {
 };
 bool rendererFault = false;
 
-std::optional<VertexUpload> renderer() {
-    if (rendererFault || getGameVersion() != 1794606036) return {};
-    if (auto module = GetModuleHandleW(L"hustler_game.dll")) {
-        const auto refresh = GetProcAddress(module, "hustler_refresh_vertices_v1");
-        if (!refresh) return {};
-        return VertexUpload{std::bit_cast<VertexUpload::Native>(refresh)};
+std::optional<VertexUpload> vertexUpload(const Renderer& renderer) {
+    if (rendererFault || getGameVersion() != gameVersion) return {};
+    if (renderer.native) {
+        if (!renderer.refreshVertices) return {};
+        return VertexUpload{renderer.refreshVertices};
     }
     const auto host = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     const auto game = reinterpret_cast<uintptr_t>(getGameBase());
     if (!host || !game) return {};
-    struct Renderer {
+    struct Vodka {
         uint32_t stamp, size, refresh, slots;
         uint8_t savedAddress, emptyAddress, emptyLength;
     };
-    static constexpr Renderer versions[] = {
+    static constexpr Vodka versions[] = {
         {0x6b2a0800, 0x5034000, 0xf6a940, 0x2645a20, 0x20, 0x5d, 0x51},
         {0x6b2b3b97, 0x50d5000, 0xf7f030, 0x26e22a0, 0x18, 0x78, 0x6c}
     };
@@ -201,7 +198,7 @@ std::optional<VertexUpload> renderer() {
     if (!memRead(reinterpret_cast<void*>(host + 60), &pe, 4) || pe < 64 || pe > 4096 ||
         !memRead(reinterpret_cast<void*>(host + pe + 8), &stamp, 4) ||
         !memRead(reinterpret_cast<void*>(host + pe + 80), &size, 4)) return {};
-    const auto version = std::ranges::find(versions, stamp, &Renderer::stamp);
+    const auto version = std::ranges::find(versions, stamp, &Vodka::stamp);
     if (version == std::end(versions) || version->size != size) return {};
     const uint8_t prologue[] = {
         0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xec, 0xb8,
@@ -354,11 +351,11 @@ bool findSurface(Ped ped, int who, bool own, Portrait& head) {
     return false;
 }
 
-bool showFeatures(const Portrait& head, int who, const std::vector<uint64_t>& positions) {
+bool showFeatures(const Renderer& renderer, const Portrait& head, int who, const std::vector<uint64_t>& positions) {
     if (leadFor(head.actor) != who) return false;
     const auto roots = displayedModels(head.actor);
     if (std::ranges::find(roots, head.root) == roots.end()) return false;
-    const auto upload = renderer();
+    const auto upload = vertexUpload(renderer);
     const auto& before = head.applied.empty() ? head.original.positions : head.applied;
     if (!upload || before.size() != positions.size() || !head.holds(before)) return false;
     const size_t size = positions.size() * sizeof(uint64_t);
@@ -381,7 +378,7 @@ void Runtime::restoreFeatures(int who, bool unload) {
     bool skipped = false;
     for (auto& target : state.targets) {
         if (target.applied.empty()) continue;
-        if (!showFeatures(target, who, target.original.positions)) skipped = true;
+        if (!showFeatures(renderer, target, who, target.original.positions)) skipped = true;
     }
     state = {};
     if (!unload) {
@@ -413,7 +410,7 @@ void Runtime::maintainFace(Ped ped, int who, bool primary, bool apply) {
         requested = false;
         tell(reason);
     };
-    if (!renderer()) {
+    if (!vertexUpload(renderer)) {
         if (rendererFault) return decline("Renderer refresh failed. Face changes stopped.");
         if (apply || note != "Renderer unavailable") {
             note = "Renderer unavailable";
@@ -516,7 +513,7 @@ void Runtime::maintainFace(Ped ped, int who, bool primary, bool apply) {
     if (!method)
         return decline("Face layouts do not match. Kept the current head.");
     if (!valid()) return;
-    if (!showFeatures(*target, who, next)) return decline("Face changed or refresh failed. Transfer stopped.");
+    if (!showFeatures(renderer, *target, who, next)) return decline("Face changed or refresh failed. Transfer stopped.");
     target->applied = std::move(next);
     target->source = model;
     target->strength = strength;

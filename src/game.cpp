@@ -1,6 +1,7 @@
 #include "game.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -14,6 +15,16 @@ constexpr int mapWidth = (3800 + 10500) / 25 + 1;
 constexpr int mapHeight = (9600 + 8700) / 25 + 1;
 constexpr int infiniteStamina = 540;
 constexpr const wchar_t* edgeSettings[] = {L"LARP_VIGNETTE", L"LARP_DARK_EDGES", L"LARP_AIM_VIGNETTE"};
+}
+
+Renderer Renderer::detect() {
+    for (const auto name : {L"tequila_native.dll", L"hustler_game.dll"}) {
+        const auto module = GetModuleHandleW(name);
+        if (!module) continue;
+        return {true, std::bit_cast<VertexRefresh>(GetProcAddress(module, "hustler_refresh_vertices_v1")),
+            std::bit_cast<decltype(suppressVignette)>(GetProcAddress(module, "hustler_suppress_vignette_v1"))};
+    }
+    return {};
 }
 
 uintptr_t gameImage(std::span<const GameCode> required, std::span<const GameCode> extra) {
@@ -94,7 +105,7 @@ void Runtime::cancelActions() {
 void Runtime::resetEffects() {
     if (!ready || saving) return tell("Wait for free roam and for saving to finish.");
     static_cast<Toggles&>(profile) = {};
-    if (suppressVignette) suppressVignette(false);
+    if (renderer.suppressVignette) renderer.suppressVignette(false);
     profile.wantedLock = WantedOff;
     profile.relationship = bondPaused = false;
     profile.professional.fill(false);
@@ -135,7 +146,7 @@ void Runtime::tick(uint64_t milliseconds) {
     if (!supported) {
         supported = getGameVersion() == gameVersion;
         if (!supported) return;
-        if (suppressVignette) suppressVignette(profile.noVignette);
+        if (renderer.suppressVignette) renderer.suppressVignette(profile.noVignette);
         else vignetteRemovedAtLaunch = std::ranges::all_of(edgeSettings, [](const wchar_t* key) {
             wchar_t value[2];
             return GetEnvironmentVariableW(key, value, 2) == 1 && value[0] == L'0';
@@ -189,6 +200,8 @@ void Runtime::tick(uint64_t milliseconds) {
     for (int index = 0; index < Leads; ++index) {
         auto& effects = players[index];
         if (!effects.actor.valid()) continue;
+        if (roaming && (profile.fedAndRested || profile.preventSkillDecay))
+            training[index].refresh(index, now, profile);
         meters(effects);
         auto& shot = cannons[index];
         const bool shooting = playing && (profile.effect != Normal || profile.bulletMultiplier > 1) && PED::IS_PED_SHOOTING(effects.actor);
@@ -227,14 +240,14 @@ void Runtime::runJob() {
         if (watchLooks && !CAM::IS_SCREEN_FADED_OUT()) maintainLook();
         return;
     }
-    const bool maintainParachute = profile.parachute != StoryParachute && jobs.empty() && roaming &&
-        !closet.running && !modShop.running && now >= nextParachute;
-    if (maintainParachute) {
+    const auto policy = jobs.empty() && !closet.running && !modShop.running ? parachutePolicy() : StoryParachute;
+    if (policy != StoryParachute && (policy != lastParachute || now >= nextParachute)) {
+        lastParachute = policy;
         nextParachute = now + 500;
         const int count = itemCount(player, parachuteItem);
-        if (profile.parachute == KeepParachute && count == 0 && PED::GET_PED_PARACHUTE_STATE(player) <= 0)
+        if (policy == KeepParachute && count == 0 && PED::GET_PED_PARACHUTE_STATE(player) <= 0)
             enqueue(JobType::GiveItem, parachuteItem);
-        if (profile.parachute == NoParachute && count > 0 && PED::GET_PED_PARACHUTE_STATE(player) < 0 && !ENTITY::IS_ENTITY_IN_AIR(player))
+        if (policy == NoParachute && count > 0 && PED::GET_PED_PARACHUTE_STATE(player) < 0 && !ENTITY::IS_ENTITY_IN_AIR(player))
             enqueue(JobType::RemoveItem, parachuteItem);
     }
     if (!jobs.empty()) {
@@ -250,7 +263,7 @@ void Runtime::runJob() {
         case JobType::WearArmor:
         case JobType::RemoveArmor:
             inventoryBusy = true;
-            changeInventory(job, maintainParachute);
+            changeInventory(job, policy);
             inventoryBusy = false;
             break;
         case JobType::TakeOffOutfit:
@@ -293,6 +306,16 @@ void Runtime::releaseAssists(bool all) {
             if (!canceled) tell(restored ? "Gameplay camera restored." : "The view is still held. Try again after the scene ends.");
         } else camera.checkAt = now + 100;
     }
+    const bool firstPerson = !all && profile.firstPerson && roaming && !camera.checkAt && PED::IS_PED_ON_FOOT(player) && canRecoverCamera();
+    if (firstPerson != camera.firstPerson) {
+        if (!firstPerson) cameraViewModeSet(-1);
+        else if (!cameraViewModeSet(2)) {
+            profile.firstPerson = false;
+            dirty = true;
+            tell("First person is unavailable on this build.");
+        }
+        camera.firstPerson = firstPerson && profile.firstPerson;
+    }
     if (all) {
         if (lead >= 0 && appearance.sizes[lead].entity && leadFor(player) == lead)
             appearance.sizes[lead].apply(CharacterModel::current(player), 100);
@@ -303,7 +326,7 @@ void Runtime::releaseAssists(bool all) {
     if (all || !roaming || (police.releaseAt && now >= police.releaseAt)) releaseWanted();
     if (all || !roaming) {
         nextFlow = 0;
-        storyIdle = false;
+        phase = StoryPhase::Unknown;
         police = {};
     }
     const bool together = !all && profile.bothLeads && partner.valid() && ENTITY::IS_ENTITY_VISIBLE(partner);
@@ -356,6 +379,14 @@ bool Runtime::canRecoverCamera() const {
 void Runtime::recoverCamera() {
     if (!canRecoverCamera()) return tell("Wait for the scene or switch to finish.");
     if (camera.checkAt) return;
+    if (profile.firstPerson) {
+        profile.firstPerson = false;
+        dirty = true;
+    }
+    if (camera.firstPerson) {
+        cameraViewModeSet(-1);
+        camera.firstPerson = false;
+    }
     if (!CAM::IS_GAMEPLAY_CAM_RENDERING()) {
         for (int generation = 0; generation < 64; ++generation) {
             for (int slot = 0; slot < 16; ++slot) {
@@ -372,14 +403,26 @@ void Runtime::recoverCamera() {
     tell("Returning to the gameplay camera.");
 }
 
-bool Runtime::storyAllowsAssists() {
-    if (!roaming) return false;
+StoryPhase Runtime::storyPhase() {
+    if (!roaming) return StoryPhase::Unknown;
     if (now >= nextFlow) {
         VhFlow flow{};
-        storyIdle = getFlowState(&flow) && flow.running && flow.ticking && !flow.busy;
+        phase = StoryPhase::Unknown;
+        if (getFlowState(&flow) && flow.running && !flow.busy)
+            phase = flow.ticking ? StoryPhase::FreeRoam : StoryPhase::Mission;
         nextFlow = now + 350;
     }
-    return storyIdle;
+    return phase;
+}
+
+ParachuteMode Runtime::parachutePolicy() {
+    if (!roaming) return StoryParachute;
+    if (profile.parachute != SoftNoParachute) return static_cast<ParachuteMode>(profile.parachute);
+    switch (storyPhase()) {
+    case StoryPhase::Mission: return KeepParachute;
+    case StoryPhase::FreeRoam: return NoParachute;
+    default: return StoryParachute;
+    }
 }
 
 void Runtime::meters(PlayerEffects& effects) {
@@ -530,7 +573,7 @@ void Runtime::world() {
             tell("Location controls unavailable on this build.");
         }
     }
-    if (profile.clock != Story && now >= nextTime && (profile.clock != Local || storyAllowsAssists())) {
+    if (profile.clock != Story && now >= nextTime && (profile.clock != Local || storyPhase() == StoryPhase::FreeRoam)) {
         nextTime = now + 1000;
         SYSTEMTIME local{};
         GetLocalTime(&local);

@@ -1,0 +1,409 @@
+diff --git a/crates/tequila-pc/src/engine/effects.rs b/crates/tequila-pc/src/engine/effects.rs
+--- a/crates/tequila-pc/src/engine/effects.rs
++++ b/crates/tequila-pc/src/engine/effects.rs
+@@ -2,23 +2,24 @@
+ //! shimmer over hot ground, and the blur of what is out of focus.
+ //!
+ //! The engine has a way without each of them, for frames that want none. It takes that way whenever the player wants it to; a change counts from
+-//! the next frame on. (The corners that go dark when the player aims or moves fast are another matter: `small.rs`.)
+-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::*};
++//! the next frame on. A trainer can temporarily suppress the three edge effects without changing the player's picture settings.
++use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering::*};
+
+ use larp_game::hooks::Function;
+ use larp_game::settings::ScreenEffect;
+
+-const CORNERS: usize = 0;
+-const EDGES: usize = 1;
+-const HAZE: usize = 2;
+-const FOCUS: usize = 3;
+-const OVERLAY: usize = 4;
+-const FLARES: usize = 5;
+-/// Which of them are left out.
+-static WITHOUT: [AtomicBool; 6] = [const { AtomicBool::new(false) }; 6];
+-
+-fn left_out(effect: usize) -> bool {
+-    WITHOUT[effect].load(Relaxed)
++const CORNERS: u8 = 1;
++const EDGES: u8 = 2;
++const HAZE: u8 = 4;
++const FOCUS: u8 = 8;
++const MOTION: u8 = 16;
++const CLEAR_EDGES: u8 = 32;
++const OVERLAY: u8 = 64;
++const FLARES: u8 = 128;
++static WITHOUT: AtomicU8 = AtomicU8::new(0);
++
++fn left_out(mask: u8) -> bool {
++    WITHOUT.load(Relaxed) & mask != 0
+ }
+
+ /// Whether the player wants an effect.
+@@ -30,10 +31,25 @@
+         ScreenEffect::DepthOfField => FOCUS,
+         ScreenEffect::Overlay => OVERLAY,
+         ScreenEffect::LensFlare => FLARES,
+-        ScreenEffect::AimVignette => return,
++        ScreenEffect::AimVignette => MOTION,
+     };
+-    WITHOUT[effect].store(!kept, Relaxed);
+-}
++    if kept {
++        WITHOUT.fetch_and(!effect, Relaxed);
++    } else {
++        WITHOUT.fetch_or(effect, Relaxed);
++    }
++}
++
++#[unsafe(no_mangle)]
++pub extern "system" fn hustler_suppress_vignette_v1(hide: bool) {
++    if hide {
++        WITHOUT.fetch_or(CLEAR_EDGES, Relaxed);
++    } else {
++        WITHOUT.fetch_and(!CLEAR_EDGES, Relaxed);
++    }
++    tracing::info!(hide, "vignette override");
++}
++
+
+ /// How much there is of the darker edges and of what is laid over the picture, the bits of it. [`BY_EACH`]: whether there is all or nothing of each is
+ /// the player's choice for it.
+@@ -46,7 +62,10 @@
+ }
+
+ /// How much there is of one of the two.
+-fn part_of(effect: usize) -> f32 {
++fn part_of(effect: u8) -> f32 {
++    if effect == EDGES && left_out(CLEAR_EDGES) {
++        return 0.0;
++    }
+     match DARKENING.load(Relaxed) {
+         BY_EACH => f32::from(!left_out(effect)),
+         bits => f32::from_bits(bits),
+@@ -141,10 +160,44 @@
+     unsafe {
+         let engine: extern "system" fn(usize, *mut Corners, usize) = std::mem::transmute(ENGINES_CORNERS.load(Acquire));
+         engine(which, out, settings);
+-        if left_out(CORNERS) && which == BASE.load(Relaxed) + ALWAYS {
++        if left_out(CORNERS | CLEAR_EDGES) && which == BASE.load(Relaxed) + ALWAYS {
+             (*out)[HOW_MUCH] = 0.0;
+         }
+     }
++}
++
++// These two camera tests return their condition in ZF to the original branches. Keep the engine's registers, including its result in CL on the fast path.
++static AIMING: AtomicUsize = AtomicUsize::new(0);
++
++#[unsafe(naked)]
++extern "C" fn aiming() {
++    core::arch::naked_asm!(
++        "test byte ptr [rip + {without}], {mask}",
++        "jnz 2f",
++        "push rax",
++        "mov rax, [rip + {aiming}]",
++        "cmp byte ptr [rax], 1",
++        "pop rax",
++        "2: ret",
++        without = sym WITHOUT,
++        mask = const MOTION | CLEAR_EDGES,
++        aiming = sym AIMING,
++    )
++}
++
++#[unsafe(naked)]
++extern "C" fn moving_fast() {
++    core::arch::naked_asm!(
++        "test al, 0x40",
++        "sete cl",
++        "or cl, bl",
++        "test cl, 1",
++        "jnz 2f",
++        "test byte ptr [rip + {without}], {mask}",
++        "2: ret",
++        without = sym WITHOUT,
++        mask = const MOTION | CLEAR_EDGES,
++    )
+ }
+
+ /// Whether a frame has shimmering air. The engine asks this before it draws anything of a frame, and leaves out all that has to do with it if not.
+@@ -200,9 +253,27 @@
+
+ /// # Safety
+ /// See [`super::install`].
+-pub(super) unsafe fn install(base: usize) -> Result<(), String> {
++pub(super) unsafe fn install(base: usize, hooks: &'static larp_game::hooks::Hooks) -> Result<(), String> {
+     let at = |rva, entry| Function { rva, entry, rip_relative: &[] };
+     BASE.store(base, Relaxed);
++    // Aim and speed guards identified by TrustNo1 and ZiZc3 (Darner, GPL-3.0).
++    keep(ScreenEffect::AimVignette, crate::settings::screen_effect_kept(ScreenEffect::AimVignette));
++    let motion = super::known(hooks.aim_vignette.as_ref(), "the dark edges")?;
++    let (aim, cmp) = motion.guards[0];
++    let offset = i32::from_le_bytes(cmp[2..6].try_into().unwrap());
++    AIMING.store((base + aim + cmp.len() - 2).wrapping_add_signed(offset as isize), Release);
++    for ((rva, code), check) in motion.guards.into_iter().zip([aiming, moving_fast]) {
++        // SAFETY: the two complete guards are checked before the engine runs. Replace only the test ahead of each short conditional jump.
++        if unsafe { std::slice::from_raw_parts((base + rva) as *const u8, code.len()) } != code {
++            return Err(format!("the engine: the dark edges at +{rva:#x} are others"));
++        }
++        // Jump directly to the camera test without borrowing a register.
++        let mut stub = vec![0xff, 0x25, 0, 0, 0, 0];
++        stub.extend((check as *const () as u64).to_le_bytes());
++        // SAFETY: both tests return to the original branch with the engine's condition or with ZF clear to leave out the modifier.
++        unsafe { larp_loader::call_stub(base + rva, &code[..code.len() - 2], &stub) }
++            .map_err(|e| format!("the engine: the dark edges at +{rva:#x}: {e}"))?;
++    }
+     // SAFETY: by contract; the signatures are read in the engine's code.
+     unsafe {
+         super::before(base, &at(0x25F_2A60, &[0x48, 0x81, 0xEC, 0xD8, 0, 0, 0]), edges as *const () as usize, &ENGINES_EDGES, "the darker edges")?;
+@@ -228,6 +299,61 @@
+
+     /// (The switches are the whole program's.)
+     static ONE: Mutex<()> = Mutex::new(());
++
++    #[test]
++    fn picture_settings_survive_the_live_vignette_override() {
++        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
++        let sight = [0u8, 1, 2];
++        let check = |sighted: usize, moving: u8, blocked: u8| {
++            AIMING.store(&sight[sighted] as *const u8 as usize, Release);
++            let aim: u8;
++            let speed: u8;
++            let cl: u8;
++            // SAFETY: the same register inputs and two flag consumers as in the engine. The aim byte stays live during both calls.
++            unsafe {
++                core::arch::asm!(
++                    "push rbx",
++                    "mov bl, dl",
++                    "call {aiming}",
++                    "setz r8b",
++                    "call {moving}",
++                    "setz r9b",
++                    "pop rbx",
++                    aiming = sym aiming,
++                    moving = sym moving_fast,
++                    in("al") moving, in("dl") blocked, out("cl") cl, out("r8b") aim, out("r9b") speed,
++                );
++            }
++            assert_eq!(cl, u8::from(moving & 0x40 == 0) | blocked);
++            (aim, speed)
++        };
++        for keep_motion in [true, false] {
++            keep(ScreenEffect::AimVignette, keep_motion);
++            for hide in [false, true, false] {
++                hustler_suppress_vignette_v1(hide);
++                assert_eq!(left_out(CORNERS | CLEAR_EDGES), hide);
++                assert_eq!(left_out(EDGES | CLEAR_EDGES), hide);
++                assert!(!left_out(HAZE | FOCUS));
++                for a in 0..sight.len() {
++                    for m in [0, 0x40, 0x80, 0xff] {
++                        for b in [0, 1, 2, 0xff] {
++                            let show = keep_motion && !hide;
++                            assert_eq!(check(a, m, b), (u8::from(show && a == 1), u8::from(show && m & 0x40 != 0 && b & 1 == 0)));
++                        }
++                    }
++                }
++            }
++        }
++        hustler_suppress_vignette_v1(true);
++        keep(ScreenEffect::DarkEdges, false);
++        keep(ScreenEffect::AimVignette, true);
++        hustler_suppress_vignette_v1(false);
++        assert!(left_out(EDGES | CLEAR_EDGES));
++        assert!(!left_out(CORNERS | CLEAR_EDGES));
++        assert_eq!(check(1, 0x40, 0), (1, 1));
++        keep(ScreenEffect::DarkEdges, true);
++        AIMING.store(0, Release);
++    }
+
+     fn without<T>(effect: ScreenEffect, f: impl FnOnce() -> T) -> T {
+         keep(effect, false);
+diff --git a/crates/tequila-pc/src/engine/mod.rs b/crates/tequila-pc/src/engine/mod.rs
+--- a/crates/tequila-pc/src/engine/mod.rs
++++ b/crates/tequila-pc/src/engine/mod.rs
+@@ -206,7 +206,7 @@
+         // Check the ordered loop before order::install redirects its wait for deferred wakes.
+         hand_over::install(base);
+         order::install(base, hooks)?;
+-        effects::install(base)?;
++        effects::install(base, hooks)?;
+         finer::install(base)?;
+         texture_distance::install(base)?;
+         at_speed::install(base);
+diff --git a/crates/tequila-pc/src/engine/small.rs b/crates/tequila-pc/src/engine/small.rs
+--- a/crates/tequila-pc/src/engine/small.rs
++++ b/crates/tequila-pc/src/engine/small.rs
+@@ -2,7 +2,6 @@
+ use std::sync::atomic::{AtomicU32, Ordering::*};
+
+ use larp_game::hooks::Hooks;
+-use larp_game::settings::ScreenEffect;
+
+ /// So many levels coarser than the engine asks for are the textures of the files.
+ static COARSER: AtomicU32 = AtomicU32::new(0);
+@@ -100,91 +99,12 @@
+         reflections(base)?;
+         super::change(base, probes::LIMIT_READ, &probes::HAS, &probes::GETS, "how far apart the light's probes are")?;
+     }
+-    if !crate::settings::screen_effect_kept(ScreenEffect::AimVignette) {
+-        let edges = super::known(hooks.aim_vignette.as_ref(), "the dark edges")?;
+-        // SAFETY: by contract, before any thread can run the two branches.
+-        unsafe { without_aim_vignette(base, edges) }?;
+-    }
+     Ok(())
+-}
+-
+-/// TrustNo1 and ZiZc3 (Darner), paired guards and rollback from LMB v0.9.0
+-/// hooks::aim_vignette (GPL-3.0-or-later). Preserve both branch displacements.
+-unsafe fn without_aim_vignette(base: usize, edges: &larp_game::hooks::AimVignette) -> Result<(), String> {
+-    for (rva, code) in edges.guards {
+-        if !super::image::matches(base, rva, code) {
+-            tracing::warn!("aim and speed vignette: unexpected guard at title+{rva:#x}, keeping both effects");
+-            return Ok(());
+-        }
+-    }
+-    let sites = edges.guards.map(|(rva, code)| (rva + code.len() - 2, &code[code.len() - 2..]));
+-    // SAFETY: both full guards matched the retail table. Only jne becomes jmp.
+-    unsafe {
+-        super::patch_pair::apply(base, "aim and speed vignette off", sites, |_, at, old| {
+-            larp_loader::patch(at, old, &[0xEB, old[1]]).map_err(|e| e.to_string())
+-        })
+-    }
+ }
+
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+-
+-    #[test]
+-    fn aim_and_speed_guards_are_checked_together_before_changing_only_the_jumps() {
+-        let original = super::super::places().unwrap().aim_vignette.as_ref().unwrap();
+-        let mut edges = *original;
+-        let offset = edges.guards[0].0;
+-        let mut code = [0u8; 256];
+-        for (rva, bytes) in &mut edges.guards {
+-            *rva -= offset;
+-            code[*rva..*rva + bytes.len()].copy_from_slice(bytes);
+-        }
+-        let base = code.as_mut_ptr() as usize;
+-        for (rva, _) in edges.guards {
+-            code[rva] ^= 0x80;
+-            let before = code;
+-            unsafe { without_aim_vignette(base, &edges) }.unwrap();
+-            assert_eq!(code, before);
+-            code[rva] ^= 0x80;
+-        }
+-        let mut expected = code;
+-        for jump in edges.jumps() {
+-            assert_eq!(expected[jump], 0x75);
+-            expected[jump] = 0xeb;
+-        }
+-        unsafe { without_aim_vignette(base, &edges) }.unwrap();
+-        assert_eq!(code, expected);
+-    }
+-
+-    #[test]
+-    #[ignore = "needs the game's program (TEQUILA_TEST_PROGRAM)"]
+-    fn retail_vignette_follows_the_saved_setting_and_environment_override() {
+-        let folder = std::env::temp_dir().join(format!("tequila-test-vignette-{}", std::process::id()));
+-        std::fs::create_dir_all(&folder).unwrap();
+-        let file = folder.join("settings.ini");
+-        std::fs::write(&file, "vignette = off\naim_vignette = default\n").unwrap();
+-        crate::settings::load(file.clone());
+-        let hooks = super::super::places().unwrap();
+-        let base = super::super::program_tests::lay_out().base;
+-        let kept = crate::settings::screen_effect_kept(ScreenEffect::AimVignette);
+-        if std::env::var_os("LARP_VIGNETTE").is_none() {
+-            match std::env::var("LARP_AIM_VIGNETTE").as_deref() {
+-                Ok("1") => assert!(kept),
+-                Ok("0") | Err(_) => assert!(!kept),
+-                _ => {}
+-            }
+-        }
+-        // SAFETY: isolated verified image, no title threads.
+-        unsafe { install(base, hooks) }.unwrap();
+-        let edges = hooks.aim_vignette.as_ref().unwrap();
+-        for (jump, (_, guard)) in edges.jumps().into_iter().zip(edges.guards) {
+-            let opcode = if kept { 0x75 } else { 0xeb };
+-            assert!(super::super::image::matches(base, jump, &[opcode, *guard.last().unwrap()]));
+-        }
+-        std::fs::remove_file(file).unwrap();
+-        std::fs::remove_dir(folder).unwrap();
+-    }
+
+     #[test]
+     fn textures_are_as_fine_as_the_engine_asks_less_what_the_player_leaves_out() {
+diff --git a/crates/tequila-pc/src/render/hooks.rs b/crates/tequila-pc/src/render/hooks.rs
+--- a/crates/tequila-pc/src/render/hooks.rs
++++ b/crates/tequila-pc/src/render/hooks.rs
+@@ -1023,6 +1023,14 @@
+     })).unwrap_or(false)
+ }
+
++/// A native plugin can publish an edit of part of an existing vertex buffer. No copy is made for an unregistered or released range.
++#[unsafe(no_mangle)]
++pub extern "system" fn hustler_refresh_vertices_v1(address: u64, bytes: u64) -> bool {
++    let mut sent = false;
++    listening("a vertex update", |s| sent = s.r.buffers.refresh_vertices(address, bytes));
++    sent
++}
++
+ /// The engine fills the vertices of a mesh it changes (a car's dents, say) in three functions, and without a lock. The mesh keeps its copy of now at
+ /// +32, and that its vertex buffer at +32.
+ fn vertices(as_it_was: &AtomicUsize, mesh: usize, b: u64, c: u64, d: u64) -> u64 {
+diff --git a/crates/tequila-pc/src/render/buffers.rs b/crates/tequila-pc/src/render/buffers.rs
+--- a/crates/tequila-pc/src/render/buffers.rs
++++ b/crates/tequila-pc/src/render/buffers.rs
+@@ -1535,6 +1535,38 @@
+             return self.shown(address, len);
+         }
+         // SAFETY: data is a private snapshot of precisely len bytes.
++        unsafe { self.put(address, data.as_ptr() as usize, len) == len }
++    }
++
++    pub(super) fn refresh_vertices(&self, address: u64, len: u64) -> bool {
++        if len == 0 || address.checked_add(len).is_none() {
++            return false;
++        }
++        let active = self.books.shards.iter().find_map(|shard| {
++            let book = shard.lock().unwrap_or_else(|e| e.into_inner());
++            let &(start, object) = book.by_address.range(..=(address, usize::MAX)).next_back()?;
++            let record = *book.by_object.get(&object)?;
++            (len <= record.len.saturating_sub(address - start)).then_some((object, record))
++        });
++        let Some((object, record)) = active else { return false };
++        let mut data = Vec::new();
++        if !record.shown {
++            if data.try_reserve_exact(len as usize).is_err() {
++                return false;
++            }
++            data.resize(len as usize, 0);
++            if !files::copied(address, &mut data) {
++                return false;
++            }
++        }
++        self.invalidate(address, len);
++        if self.book(object).by_object.get(&object) != Some(&record) {
++            return false;
++        }
++        if record.shown {
++            return self.shown(address, len);
++        }
++        // SAFETY: the private snapshot has exactly the checked range.
+         unsafe { self.put(address, data.as_ptr() as usize, len) == len }
+     }
+
+@@ -3272,7 +3304,14 @@
+         assert_eq!((space.is_shown((m + 0x8_0000) as u64), on_card(m + 0x8_0000)), (false, 70));
+         unsafe { buffers.filled(at(&dents)) };
+         assert_eq!((on_card(m + 0x8_0000), space.opened_by_address()), (71, 0));
++        put(m + 0x8_0000, [72u32, 73]);
++        assert!(buffers.refresh_vertices((m + 0x8_0004) as u64, 4));
++        assert_eq!((on_card(m + 0x8_0000), on_card(m + 0x8_0004)), (71, 73));
++        assert!(!buffers.refresh_vertices((m + 0x8_0000) as u64, 0));
++        assert!(!buffers.refresh_vertices((m + 0x8_003c) as u64, 8));
++        assert!(!buffers.refresh_vertices((m + 0x8_0000) as u64, u64::MAX));
+         buffers.released(at(&dents));
++        assert!(!buffers.refresh_vertices((m + 0x8_0004) as u64, 4));
+         // SAFETY: memory of the test's that nobody has any more.
+         unsafe { VirtualFree((m + 0x8_0000) as *mut _, 0x1_0000, MEM_DECOMMIT) }.expect("the page goes back");
+         // Shown because a view of it came first: the buffer has the card's memory all the same, and who has views of it is told.

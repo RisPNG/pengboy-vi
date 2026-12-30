@@ -18,9 +18,13 @@ Save a location, give it a name, and bind a key to it. If you are driving, the c
 
 ### Decide who gets the effects
 
-Give both leads infinite stamina and spare ammo. Your guns still need reloading, and the throwables you carry refill. Set **Parachute** to **Always** or **Never**, or leave it up to the story.
+Give both leads infinite stamina and spare ammo. Your guns still need reloading, and the throwables you carry refill. Turn on **Stay fed and rested** to take care of meals and sleep for the characters you select.
 
-In **Player > Skills**, choose Jason or Lucia. Set Strength, Cardio or Focus individually, or select **Max all skills** for that character.
+In **Player > Skills**, choose Jason or Lucia. Set Strength, Cardio, or Focus individually, or select **Max all skills** for that character. Turn on **Player > Prevent skill decay** to keep the workout windows open while you train.
+
+Try **Player > First person** on foot. Press **Tab** on the option to give it a shortcut. Switch it off to return to the normal view.
+
+Set **Player > Parachute** to **Soft never** to carry one during missions and leave it behind in free roam. **Always** keeps one in stock. You decide whether to show it in the game's Items menu.
 
 Choose **Normal** and **3x** under **Fun bullets** for three rounds per shot without an added effect. With **Vehicle cannon**, the next shot could send a car, a boat, or a plane toward your crosshair.
 
@@ -30,7 +34,7 @@ Choose **Normal** and **3x** under **Fun bullets** for three rounds per shot wit
 
 You need the **Xbox Series 1.0.2.1** build running on **Windows x64** with [ViceHook 0.36.0](https://github.com/0x000NULL/vicehook/releases/tag/v0.36.0). The game, runtime, and loader are separate.
 
-Face transfer works on VODKA 0.9.0 and 0.9.1. On Anachronic 1.0.2 and 1.0.3, you can adjust skin tone with the stock renderer. Face transfer requires the [matching renderer patch](dev/README.md#anachronic). The updated 1.0.3 patch also lets you switch **Player > Remove vignette** on and off while playing.
+The same plugin runs on Tequila, Anachronic, and VODKA. For face transfer, use [Tequila 1.0.0 with its renderer patch](dev/README.md#tequila), [patched Anachronic 1.0.2 or 1.0.3](dev/README.md#anachronic), or VODKA 0.9.0 or 0.9.1. The patches for Tequila 1.0.0 and Anachronic 1.0.3 also let you toggle **Remove vignette** while playing. The installer leaves your renderer in place.
 
 1. Make a separate manual save and close the game.
 2. Download the **PengBoy-...-win64.zip** asset from the [latest release](https://github.com/RisPNG/pengboy-vi/releases/latest) and extract it to a temporary folder.
@@ -43,7 +47,7 @@ Face transfer works on VODKA 0.9.0 and 0.9.1. On Anachronic 1.0.2 and 1.0.3, you
 
 Start the game as usual, load story mode, and tap <kbd>F2</kbd>. If the menu is off screen, hold <kbd>F2</kbd> to bring it back to the top left.
 
-**Prefer to install manually?** Copy `mods\PengBoy.asi` and the entire `mods\PengBoy` folder into your runtime's `mods` folder. Keep the icons, prompts, and licenses together.
+**Prefer to install manually?** Copy `mods\PengBoy.asi` and the entire `mods\PengBoy` folder into your runtime's `mods` folder. Keep the icons, prompts, and licenses together. On Tequila, also copy the [key profile](dev/README.md#tequila) for F2, F3, and F4.
 
 ## Controls
 
@@ -64,7 +68,7 @@ The game keeps running while the menu is open. The keyboard and mouse control Pe
 
 In **Money**, set a [target amount](dev/README.md#money) for each character's **Wallet** or for shared **BuckMe** checking. **Set balance** applies it once. **Restore on load** applies it when you load a save and lets you spend normally. **Hold exact balance** returns the balance to your target after purchases and earnings. A lower target takes money out.
 
-**The game** can save changes to skills, money, inventory, wardrobe ownership, vehicle mod unlocks, and map discovery. Resetting the trainer cannot undo those changes. Keep your earlier save, especially before removing items or unlocking the wardrobe.
+**The game** can save changes to skills, workout windows, sleep, nutrition, money, inventory, wardrobe ownership, vehicle mod unlocks, and map discovery. Resetting the trainer cannot undo those changes. Keep your earlier save, especially before removing items or unlocking the wardrobe.
 
 To update, run the installer again with the game closed. It keeps your profile and backs up replaced files. To disable Peng Boy, rename `mods\PengBoy.asi` to `PengBoy.asi.disabled` while the game is closed.
 

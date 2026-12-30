@@ -24,6 +24,24 @@ struct Character {
     Key key, index, scope;
     uint8_t data[56];
     uintptr_t physique;
+    uint32_t paused, flags;
+    int clock;
+    uint8_t timers[20];
+    int sleep, meal;
+};
+struct FitnessEvent {
+    int time, kind;
+    bool operator==(const FitnessEvent&) const = default;
+};
+struct EventList {
+    uintptr_t type, array;
+    uint32_t count;
+    bool operator==(const EventList&) const = default;
+};
+struct EventArray {
+    uintptr_t type;
+    uint32_t capacity, flags, stride;
+    uint8_t data[20];
 };
 struct Exercise {
     int level, points, workouts;
@@ -36,6 +54,8 @@ struct Physique {
     int focus, focusPoints;
 };
 static_assert(sizeof(CharacterMap) == 40 && sizeof(Entry) == 24 && offsetof(Character, physique) == 0x50);
+static_assert(offsetof(Character, paused) == 0x58 && offsetof(Character, clock) == 0x60 && offsetof(Character, sleep) == 0x78 && offsetof(Character, meal) == 0x7c);
+static_assert(sizeof(FitnessEvent) == 8 && sizeof(EventArray) == 0x28 && offsetof(EventArray, stride) == 0x10 && offsetof(EventList, count) == 0x10);
 static_assert(offsetof(Physique, strength) == 0x14 && offsetof(Physique, cardio) == 0x20 && offsetof(Physique, focus) == 0x2c && sizeof(Physique) == 0x34);
 
 bool currentArena(Training& state, bool locate) {
@@ -68,7 +88,7 @@ bool readMap(const Training& state, uintptr_t address, CharacterMap& map) {
         state.base + state.size - address >= sizeof map + map.capacity * sizeof(Entry);
 }
 
-uintptr_t readPhysique(const Training& state, Training::Binding binding, Physique& record) {
+uintptr_t readPhysique(const Training& state, Training::Binding binding, Physique& record, Character* character = nullptr) {
     CharacterMap map{};
     Entry entry{};
     Character owner{};
@@ -87,11 +107,12 @@ uintptr_t readPhysique(const Training& state, Training::Binding binding, Physiqu
         record.cardio.level < 0 || record.cardio.level > 3 || record.cardio.points < 0 ||
         record.cardio.workouts < 0 || record.cardio.workouts > 3 ||
         record.focus < 0 || record.focus > 3 || record.focusPoints < 0) return 0;
+    if (character) *character = owner;
     return address;
 }
 }
 
-void Training::refresh(int character, uint64_t now) {
+void Training::refresh(int character, uint64_t now, const Toggles& assists) {
     if (character != who) *this = {};
     if (now < next) return;
     Physique record{};
@@ -102,7 +123,8 @@ void Training::refresh(int character, uint64_t now) {
         return;
     }
     who = character;
-    if (source.map && readPhysique(*this, source, record) != found) {
+    Character owner{};
+    if (source.map && readPhysique(*this, source, record, &owner) != found) {
         source = {};
         found = 0;
     }
@@ -136,7 +158,7 @@ void Training::refresh(int character, uint64_t now) {
             cursor += bytes;
         }
         if (cursor < size) return;
-        if (!found || ambiguous || readPhysique(*this, candidate, record) != found) {
+        if (!found || ambiguous || readPhysique(*this, candidate, record, &owner) != found) {
             *this = {};
             who = character;
             next = now + 3000;
@@ -152,27 +174,73 @@ void Training::refresh(int character, uint64_t now) {
         if (level[i] != values[i]) target[i] = values[i];
     level = values;
     next = now + 250;
+    if ((!assists.fedAndRested && !assists.preventSkillDecay) || owner.paused || owner.clock <= 0) return;
+
+    uintptr_t pointer = 0;
+    EventList list{};
+    EventArray array{};
+    FitnessEvent events[64];
+    if (owner.physique > base + size - 0x70 - sizeof pointer ||
+        !memRead(reinterpret_cast<void*>(owner.physique + 0x70), &pointer, sizeof pointer) ||
+        pointer < base || pointer > base + size - sizeof list ||
+        !memRead(reinterpret_cast<void*>(pointer), &list, sizeof list) || !list.type || !list.count ||
+        list.array < base || list.array > base + size - sizeof array ||
+        !memRead(reinterpret_cast<void*>(list.array), &array, sizeof array) || !array.type ||
+        array.stride != sizeof(FitnessEvent) || list.count > array.capacity || array.capacity > std::size(events) ||
+        base + size - list.array < sizeof array + array.capacity * sizeof(FitnessEvent)) return;
+    const auto first = list.array + sizeof array;
+    if (!memRead(reinterpret_cast<void*>(first), events, list.count * sizeof(FitnessEvent))) return;
+
+    constexpr int hour = 3600;
+    enum { CardioExpiry = 0, StrengthExpiry = 1, LastSleep = 8, LastMeal = 9 };
+    for (uint32_t i = 0; i < list.count; ++i) {
+        const auto [time, kind] = events[i];
+        if (time <= 0) continue;
+        const auto remaining = int64_t(time) - owner.clock;
+        int replacement;
+        if (kind == LastSleep || kind == LastMeal) {
+            if (!assists.fedAndRested || remaining > -12 * hour || time != (kind == LastSleep ? owner.sleep : owner.meal)) continue;
+            replacement = owner.clock;
+        } else if (kind == CardioExpiry || kind == StrengthExpiry) {
+            if (!assists.preventSkillDecay || remaining > 36 * hour || owner.clock > INT_MAX - 48 * hour) continue;
+            replacement = owner.clock + 48 * hour;
+        } else continue;
+        if (std::count_if(events, events + list.count, [kind](const FitnessEvent& entry) { return entry.kind == kind; }) != 1) continue;
+
+        Character live{};
+        uintptr_t current = 0;
+        EventList check{};
+        FitnessEvent event{};
+        const auto slot = first + i * sizeof(FitnessEvent);
+        if (!currentArena(*this, false) || readPhysique(*this, source, record, &live) != found ||
+            live.paused || live.clock != owner.clock || live.sleep != owner.sleep || live.meal != owner.meal ||
+            !memRead(reinterpret_cast<void*>(live.physique + 0x70), &current, sizeof current) || current != pointer ||
+            !memRead(reinterpret_cast<void*>(current), &check, sizeof check) || check != list ||
+            !memRead(reinterpret_cast<void*>(slot), &event, sizeof event) || event != events[i] ||
+            !memWrite(reinterpret_cast<void*>(slot), &replacement, sizeof replacement)) return;
+    }
 }
 
 void Runtime::setSkill(int who, Training::Skill skill, int step) {
     if (!roaming || saving || loadingSave) return tell("Wait for free roam and for saving to finish.");
-    if (training.who != who || !training.source.map) return tell("Wait for this character's skills to load.");
+    auto& state = training[who];
+    if (state.who != who || !state.source.map) return tell("Wait for this character's skills to load.");
     if (step && skill != Training::All) {
-        auto& target = training.target[skill];
+        auto& target = state.target[skill];
         target = std::clamp(target + step, 1, Training::regularMax + (who == Lucia && skill == Training::Strength));
         return;
     }
     Physique current{};
-    if (!currentArena(training, false) || readPhysique(training, training.source, current) != training.found ||
-        training.level != std::array{current.strength.level + 1, current.cardio.level + 1, current.focus + 1}) {
-        training = {};
+    if (!currentArena(state, false) || readPhysique(state, state.source, current) != state.found ||
+        state.level != std::array{current.strength.level + 1, current.cardio.level + 1, current.focus + 1}) {
+        state = {};
         return tell("Skills changed. Check the current levels before applying.");
     }
-    const auto before = training.level;
+    const auto before = state.level;
     auto levels = before;
     if (skill == Training::All) {
         for (auto& value : levels) value = std::max(value, Training::regularMax);
-    } else levels[skill] = training.target[skill];
+    } else levels[skill] = state.target[skill];
     if (levels == before) return tell(skill == Training::All ? "All regular skills are already maxed." : "Choose another level with the arrows.");
 
     const int id = _UNNAMED::VI_GET_CHARACTER_ID_FROM_RECORD_HASH(static_cast<int>(characters[who]));
@@ -215,27 +283,27 @@ void Runtime::setSkill(int who, Training::Skill skill, int step) {
     const auto initial = reinterpret_cast<const uint8_t*>(&current);
     const auto updated = reinterpret_cast<const uint8_t*>(&desired);
     Physique check{};
-    if (readPhysique(training, training.source, check) != training.found || std::memcmp(initial, &check, sizeof check)) {
-        training = {};
+    if (readPhysique(state, state.source, check) != state.found || std::memcmp(initial, &check, sizeof check)) {
+        state = {};
         return tell("Training progress changed. Check the levels and try again.");
     }
     size_t written = 0;
     for (const auto field : fields) {
         if (std::memcmp(initial + field.offset, updated + field.offset, field.bytes) &&
-            !memWrite(reinterpret_cast<void*>(training.found + field.offset), updated + field.offset, field.bytes)) break;
+            !memWrite(reinterpret_cast<void*>(state.found + field.offset), updated + field.offset, field.bytes)) break;
         ++written;
     }
-    if (written != std::size(fields) || readPhysique(training, training.source, check) != training.found ||
+    if (written != std::size(fields) || readPhysique(state, state.source, check) != state.found ||
         std::memcmp(updated, &check, sizeof check)) {
-        if (readPhysique(training, training.source, check) == training.found) {
+        if (readPhysique(state, state.source, check) == state.found) {
             while (written) {
                 const auto field = fields[--written];
                 if (std::memcmp(initial + field.offset, updated + field.offset, field.bytes) &&
                     !std::memcmp(reinterpret_cast<const uint8_t*>(&check) + field.offset, updated + field.offset, field.bytes))
-                    memWrite(reinterpret_cast<void*>(training.found + field.offset), initial + field.offset, field.bytes);
+                    memWrite(reinterpret_cast<void*>(state.found + field.offset), initial + field.offset, field.bytes);
             }
         }
-        training = {};
+        state = {};
         return tell("Could not verify the edit. Check the Fitness app before saving.");
     }
     const auto actor = who == lead ? player : partner;
@@ -251,9 +319,9 @@ void Runtime::setSkill(int who, Training::Skill skill, int step) {
         alignas(16) int64_t value = -1;
         if (STATS::STAT_ID_IS_VALID(key) && STATS::STAT_ID_GET_INT(key, reinterpret_cast<Any>(&value)) && int(value) != levels[i] - 1)
             STATS::STAT_ID_SET_INT(key, levels[i] - 1);
-        training.target[i] = levels[i];
+        state.target[i] = levels[i];
     }
-    training.level = levels;
+    state.level = levels;
     tell(skill == Training::All ? std::format("{}'s regular skills are maxed. Save your game to keep them.", names[who]) :
         std::format("{} / {} level {}. Save your game to keep it.", names[who], Training::labels[skill], levels[skill]));
 }

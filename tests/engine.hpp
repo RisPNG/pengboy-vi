@@ -68,8 +68,9 @@ struct Scene {
     int writes = 0;
     bool camera = true, switching = false, entering = false;
     bool blending = false, camBlocked = false, camSupported = true;
+    bool vignetteHidden = false;
     int scriptedCam = -1, camScans = 0, deactivated = 0, renderRequests = 0, focusCleared = 0;
-    int view = 0, viewRequests = 0, viewReleases = 0;
+    int view = 0, viewRequests = 0, viewReleases = 0, firstPersonRequests = 0;
     uint32_t ownerMask = 0;
     VhMouse mouse{sizeof(VhMouse), .5f, .5f, TRUE};
     bool focused = true, artwork = false;
@@ -91,7 +92,7 @@ struct Scene {
     bool collision = true, ground = false, water = false, frozen = false, passenger = false, hasPin = false;
     uint64_t approaching = 0;
     int poolChecks = 0, distant = 0, positionReads = 0, partReads = 0;
-    bool flowAvailable = true, flowTicking = true, flowBusy = false;
+    bool flowAvailable = true, flowRunning = true, flowTicking = true, flowBusy = false;
     int flowReads = 0, chaseHeld = -1, chaseReleased = -1, raises = 0, scoreLimit = 0;
     bool shielding[6]{}, immune[6]{}, partnerHere = false, partnerShooting = false;
     uintptr_t lawObjects[3]{}, lawTables[3]{}, lawOwner = 0, lawSubject = 0;

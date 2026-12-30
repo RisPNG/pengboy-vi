@@ -222,8 +222,16 @@ void Menu::key(DWORD vk, bool up, bool repeated, bool alt) {
 void Menu::frame() {
     if (owner && !inputOwnerIsTop(owner)) close();
     const int skillsFor = stack.empty() ? -1 : stack.back().page->skillsFor;
-    if (skillsFor >= 0 && game.roaming) game.training.refresh(skillsFor, game.now);
-    else if (game.training.who >= 0 && (skillsFor < 0 || !game.ready)) game.training = {};
+    for (int who = 0; who < Leads; ++who) {
+        auto& state = game.training[who];
+        const bool maintained = (game.profile.fedAndRested || game.profile.preventSkillDecay) && game.players[who].actor.valid();
+        if (who == skillsFor && game.roaming) {
+            if (!maintained) state.refresh(who, game.now);
+        } else if (state.who >= 0 && (who != skillsFor || !game.ready)) {
+            if (maintained) state.target = state.level;
+            else state = {};
+        }
+    }
     if (confirmation && (game.now > confirmUntil || game.lead != confirmingLead)) {
         confirmation = nullptr;
         targets.clear();

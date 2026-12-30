@@ -53,11 +53,12 @@ skintone=6b13b6b43f959856:5;fbf1dae41545b75d:-10
     Set-Content -LiteralPath $look -Value '{"who":"Lucia","shape":{"style":["f2dd4d8d:864b03ae:44e21c90f2dd4d8d:ff0f0401:0","09002d44:83bc550a:44e21c9009002d44:ff0f0401:0"]}}'
     $userHash = (Get-FileHash -LiteralPath $file).Hash
     $defaultsHash = (Get-FileHash -LiteralPath $defaults).Hash
-    $runningGame = 'larp'
-    $refused = $false
-    try { & $move @settings } catch { $refused = $_.Exception.Message -like 'Save and close the game*' }
-    if (!$refused -or (Test-Path -LiteralPath $backup) -or (Test-Path -LiteralPath $profile)) {
-        throw 'Transfer did not stop before changing files with the game running.'
+    foreach ($runningGame in 'larp', 'tequila', 'tequila-native') {
+        $refused = $false
+        try { & $move @settings } catch { $refused = $_.Exception.Message -like 'Save and close the game*' }
+        if (!$refused -or (Test-Path -LiteralPath $backup) -or (Test-Path -LiteralPath $profile)) {
+            throw "Transfer did not stop before changing files while $runningGame was running."
+        }
     }
     $runningGame = $null
     & $move @settings -WhatIf

@@ -168,7 +168,7 @@ void Runtime::updatePolice(PoliceAction action, int step) {
             if (!profile.wantedLock && !clear) return tell("Wanted level released.");
         }
     }
-    const bool paused = profile.wantedLock == Soft && !storyAllowsAssists();
+    const bool paused = profile.wantedLock == Soft && storyPhase() != StoryPhase::FreeRoam;
     if (paused) {
         releaseWanted();
         if (!observe) tell("Soft lock paused. It will resume in free roam.");

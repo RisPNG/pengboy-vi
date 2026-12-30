@@ -1,7 +1,5 @@
 #include "menu.hpp"
 
-#include <bit>
-
 namespace {
 using namespace victory;
 HMODULE module;
@@ -16,7 +14,7 @@ void keyboard(DWORD vk, WORD, BYTE, BOOL, BOOL alt, BOOL previous, BOOL up) {
 void unload() {
     if (active) active->unload();
     active = nullptr;
-    if (game.suppressVignette) game.suppressVignette(false);
+    if (game.renderer.suppressVignette) game.renderer.suppressVignette(false);
     game.moneyLimits.sync(false, 0);
     game.releaseAssists(true);
     game.updateDonors(true);
@@ -57,8 +55,7 @@ void run() {
     const auto mods = std::filesystem::path(file).parent_path();
     game.path = mods / "PengBoy" / "profile.ini";
     game.profile = Profile::read(game.path);
-    if (const auto renderer = GetModuleHandleW(L"hustler_game.dll"))
-        game.suppressVignette = std::bit_cast<decltype(game.suppressVignette)>(GetProcAddress(renderer, "hustler_suppress_vignette_v1"));
+    game.renderer = Renderer::detect();
     static Menu menu(game, module);
     active = &menu;
     logLine("[PengBoy] " PENG_BOY_VERSION " / F2 menu, F3 vehicle, F4 police / story mode");

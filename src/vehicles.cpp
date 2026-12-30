@@ -62,7 +62,7 @@ void Runtime::advanceModShop() {
     auto& shop = modShop;
     const int inventory = INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(player);
     shop.next = now + 100;
-    if (!storyAllowsAssists() || inventory == -1 || !INVENTORY::_0x966C9177B27F5C85(inventory)) {
+    if (storyPhase() != StoryPhase::FreeRoam || inventory == -1 || !INVENTORY::_0x966C9177B27F5C85(inventory)) {
         if (!shop.pausedAt) shop.pausedAt = now;
         if (now - shop.pausedAt < 10000) return;
         shop.running = false;

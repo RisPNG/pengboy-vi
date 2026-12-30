@@ -477,6 +477,7 @@ VH_API int cameraViewMode() { return scene.view; }
 VH_API BOOL cameraViewModeSet(int mode) {
     if (mode == -1) ++scene.viewReleases;
     else if (mode == 0) ++scene.viewRequests;
+    else if (mode == 2) ++scene.firstPersonRequests;
     else return FALSE;
     return scene.camSupported;
 }
@@ -555,7 +556,7 @@ VH_API BOOL gameFieldSet(Entity e, const char* name, double value) {
 }
 VH_API BOOL getFlowState(VhFlow* flow) {
     ++scene.flowReads;
-    *flow = {TRUE, scene.flowTicking, scene.flowBusy, 1};
+    *flow = {scene.flowRunning, scene.flowTicking, scene.flowBusy, 1};
     return scene.flowAvailable;
 }
 VH_API int autosaveRunning() { return scene.saving; }

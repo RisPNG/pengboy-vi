@@ -10,7 +10,7 @@ constexpr const char* clocks[] = {"Story", "Hold", "System"};
 constexpr const char* units[] = {"km/h", "mph", "Both"};
 constexpr const char* corners[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
 constexpr const char* bannerModes[] = {"Off", "On entry", "Always"};
-constexpr const char* parachuteModes[] = {"Story", "Always", "Never"};
+constexpr const char* parachuteModes[] = {"Story", "Always", "Never", "Soft never"};
 }
 
 std::string dollars(int64_t amount) {
@@ -47,17 +47,17 @@ Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
 
     for (const auto& setting : switches) {
         auto& menu = setting.target == Switch::Vehicle ? cars : player;
-        const bool startupOnly = setting.target == Switch::Renderer && !game.suppressVignette;
+        const bool startupOnly = setting.target == Switch::Renderer && !game.renderer.suppressVignette;
         const auto help = startupOnly ? "This renderer needs a restart. Use a launcher that reads the profile or adjust F10 > Picture." : setting.help;
         menu.push_back({setting.label, help, [this, setting](int) {
             bool& enabled = game.profile.*setting.enabled;
             enabled = !enabled;
             game.dirty = true;
             if (setting.target == Switch::Renderer) {
-                if (game.suppressVignette) game.suppressVignette(enabled);
+                if (game.renderer.suppressVignette) game.renderer.suppressVignette(enabled);
                 game.commit();
                 if (game.dirty) return;
-                if (!game.suppressVignette && enabled != game.vignetteRemovedAtLaunch)
+                if (!game.renderer.suppressVignette && enabled != game.vignetteRemovedAtLaunch)
                     return game.tell("Saved. Restart if your launcher reads this setting. Otherwise use F10 > Picture.");
             }
             if (!game.blocked) game.tell(std::string(setting.label) + (enabled ? " on" : " off"));
@@ -73,7 +73,7 @@ Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
         game.appearance.nextScan = 0;
         game.dirty = true;
     }, [this] { return game.profile.bothLeads ? "Both leads" : "Player only"; }, "effects.targets"});
-    player.push_back({"Parachute", "Choose Always to restock or Never to remove it on the ground. Story leaves your inventory alone. Follows the character you control.", [this](int step) {
+    player.push_back({"Parachute", "Always refills stock. Soft never stocks one during missions and removes it on landing in free roam. Choose Show or Hide in Items.", [this](int step) {
         auto& mode = game.profile.parachute;
         mode = (mode + (step < 0 ? ParachuteModes - 1 : 1)) % ParachuteModes;
         game.nextParachute = 0;
@@ -91,7 +91,7 @@ Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
                 "Strength affects health and muscle.") : skill == Training::Cardio ? "Cardio affects maximum stamina." : "This changes your Focus level.";
             skills.push_back({Training::labels[skill], std::format("{} Choose a level, then select to apply. Progress within this skill resets.", effect),
                 [this, who, skill](int step) { game.setSkill(who, skill, step); }, [this, who, skill] {
-                    const auto& state = game.training;
+                    const auto& state = game.training[who];
                     if (state.who != who || !state.source.map) return std::string(state.next > game.now ? "Unavailable" : "Reading");
                     const int level = state.level[skill], target = state.target[skill];
                     return level == target ? std::format("Level {}", level) : std::format("{} > {}", level, target);
@@ -102,7 +102,7 @@ Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
     }
     auto& police = section("player", "police", "Wanted level", "Choose a level, hold it or clear the police search and heat.");
     player.back().value = [this] {
-        if (game.profile.wantedLock == Soft && !game.storyIdle) return std::string("Soft paused");
+        if (game.profile.wantedLock == Soft && game.phase != StoryPhase::FreeRoam) return std::string("Soft paused");
         return game.profile.wantedLock ? std::format("{} / {}", wantedLocks[game.profile.wantedLock], game.profile.wanted) : std::format("{} / 6", game.police.level);
     };
     police.push_back({"Set wanted level", "Choose 0 to 6 with the arrows. Select to apply. Changes apply immediately while locked.", [this](int step) {
@@ -114,11 +114,11 @@ Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
     }, [this] { return std::to_string(game.profile.wanted); }, "wanted.set", true});
     police.push_back({"Lock wanted level", "Soft pauses for missions. Hard holds during missions and may block objectives. At zero, prevent new stars.", [this](int step) {
         game.updatePolice(PoliceAction::Lock, step);
-    }, [this] { return game.profile.wantedLock == Soft && !game.storyIdle ? "Soft paused" : wantedLocks[game.profile.wantedLock]; }, "wanted.lock", true});
+    }, [this] { return game.profile.wantedLock == Soft && game.phase != StoryPhase::FreeRoam ? "Soft paused" : wantedLocks[game.profile.wantedLock]; }, "wanted.lock", true});
     police.push_back({"Clear wanted & heat", "Release the lock and clear pursuits, witness reports and police identification for both leads. Same as F4.", [this](int) {
         game.updatePolice(PoliceAction::Clear);
     }, [this] { return game.police.finishAt ? "Clearing" : ""; }, "wanted.clear"});
-    auto& recovery = player.emplace_back(Option{"Recover camera", "After a scene, release a stuck camera and return to gameplay. Use only in free roam.", [this](int) {
+    auto& recovery = player.emplace_back(Option{"Recover camera", "Release a stuck camera, turn off First person and return to gameplay. Use only in free roam.", [this](int) {
         game.recoverCamera();
     }, [this] { return game.camera.checkAt ? "Recovering" : ""; }, "camera.recover"});
     recovery.needsCamera = false;
@@ -187,7 +187,7 @@ Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
         return found == catalog::vehicles.end() ? "None" : found->name;
     }, "spawn.last"});
     cars.push_back({"Unlock vehicle mods", "Unlock parts, kits, and liveries from all sources. Reopen the shop when done. Prices and compatibility still apply.", [this](int) {
-        if (!game.ready || game.saving || !game.storyAllowsAssists()) return game.tell("Wait for free roam and for saving to finish.");
+        if (!game.ready || game.saving || game.storyPhase() != StoryPhase::FreeRoam) return game.tell("Wait for free roam and for saving to finish.");
         if (game.modShop.running) return game.tell("Vehicle mods are already being unlocked.");
         if (game.closet.running || game.inventoryBusy) return game.tell("Finish the current inventory change first.");
         game.modShop = {};
@@ -227,7 +227,7 @@ Menu::Menu(Runtime& runtime, HMODULE module) : game(runtime), plugin(module) {
         game.nextTime = 0;
         game.dirty = true;
         if (!game.blocked) game.tell(std::string("Clock / ") + clocks[game.profile.clock]);
-    }, [this] { return game.profile.clock == Local && !game.storyIdle ? "System paused" : clocks[game.profile.clock]; }, "clock.mode", true});
+    }, [this] { return game.profile.clock == Local && game.phase != StoryPhase::FreeRoam ? "System paused" : clocks[game.profile.clock]; }, "clock.mode", true});
     for (int unit : {60, 1}) world.push_back({unit == 60 ? "Hour" : "Minute", "Set the time for Hold or Apply once. Use left and right to adjust.", [this, unit](int step) {
         game.profile.minute = (game.profile.minute + (step < 0 ? -unit : unit) + 1440) % 1440;
         game.nextTime = 0;
