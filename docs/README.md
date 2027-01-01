@@ -284,7 +284,7 @@ The shared launcher selects the prompt set with `LARP_PROMPTS` and enables `LARP
 
 ## Build and test
 
-Use Windows x64, Visual Studio 2022 Build Tools with **Desktop development with C++**, a Windows SDK, and [mise](https://mise.jdx.dev/). Review `mise.toml` before trusting it. Run the commands from the repository root or the ZIP's `source\PengBoy` folder.
+Use Windows x64, Visual Studio 2022 Build Tools with **Desktop development with C++**, a Windows SDK, and [mise](https://mise.jdx.dev/). Review `mise.toml` before trusting it. Run the commands from the repository root or the ZIP's `source\PengBoy` folder with mise active. If a command uses a system tool in place of the project version, prefix that command with `mise exec --`.
 
 ```powershell
 mise trust
@@ -296,7 +296,7 @@ The project pins CMake, Python, and PowerShell. The build uses C++20, the static
 
 - `mise run build` produces `build\Release\PengBoy.asi`.
 - `mise run test` builds the plugin and runs CTest. The loader test runs the compiled plugin in [ViceHook's simulator](https://github.com/0x000NULL/vicehook/tree/v0.29.2/sdk/sim) and checks the reported version, menu input, and unsupported game behaviour.
-- `mise exec -- build\tests\Release\story.exe all` runs the gameplay scenarios together. For a single case, replace `all` with a scenario name such as `vehicle_targeting` or `repeated_clothing`.
+- `build\tests\Release\story.exe all` runs the gameplay scenarios together. For a single case, replace `all` with a scenario name such as `vehicle_targeting` or `repeated_clothing`.
 - `mise run package` runs the build and tests, then writes the standalone Windows ZIP and its SHA-256 file to `dist`.
 
 The scenarios exercise appearance changes, save slot handling, keyboard and mouse ownership, controller input, vehicle selection, police searches, inventory transactions, and teleport landing checks. They check native renderer detection, first-person camera handover, skill rewards for each character, workout deadlines, meal and sleep times, failed edits, stamina after a change in drain rate, and saving accessories with a look. They also check delayed witness reports, automatic fire, ammo after weapon changes, and parachute stock across missions, free roam, and jumps. The balance tests cover save loads, character switches, raised limits, and delayed or rejected payments. The bank test splits a transfer across checking slots and verifies cancellation if one part fails. The transfer test creates temporary profiles and checks the backup and rollback conditions. The menu preview in the main README uses the simulator's drawing calls. Fonts and spacing may differ in the game.
@@ -322,8 +322,8 @@ These checks cannot establish frame rate, rendering quality, or mission compatib
 The checked-in catalogue is enough for a normal build. To refresh it, use the revisions listed in [sources and credits](../licenses/SOURCES.md) under `refs/ViceHook`, `refs/Kerosene`, `refs/WorldSmith`, and `refs/Modmee`. For Kerosene, use the revision linked for the vehicle list. Extract `creator-catalog.tsv` and `creator-measure.tsv` from `mods/CharacterCreator` in the [Character Creator v1.0 archive](https://github.com/pictoe/character-creator/releases/tag/v1.0) beside the `refs` directory.
 
 ```powershell
-mise exec -- python packaging/catalog.py path/to/refs src/catalog.inc
-mise exec -- git diff -- src/catalog.inc
+python packaging/catalog.py path/to/refs src/catalog.inc
+git diff -- src/catalog.inc
 mise run test
 ```
 
@@ -350,9 +350,9 @@ Review the diff and the files in the ZIP. Commit the version change with the rel
 $version = mise run --quiet version
 $tag = "v$version"
 $zip = "dist\PengBoy-$version-win64.zip"
-mise exec -- git tag -a $tag -m "release Peng Boy $version"
-mise exec -- git push --atomic origin main $tag
-mise exec -- gh release create $tag $zip "$zip.sha256" --verify-tag --draft --title "Peng Boy $tag"
+git tag -a $tag -m "release Peng Boy $version"
+git push --atomic origin main $tag
+gh release create $tag $zip "$zip.sha256" --verify-tag --draft --title "Peng Boy $tag"
 ```
 
 Open the draft, add the changes and any compatibility notes, and check that the tag, ZIP, and checksum match before publishing. If the draft or tag already exists, check where it points and continue from there. Use a new version for changes to a published package.
