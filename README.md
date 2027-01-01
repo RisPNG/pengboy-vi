@@ -1,7 +1,7 @@
 <div align="center">
-  <h1>Peng Boy</h1>
+  <h1 align="center">Peng Boy</h1>
   <p>A story mode trainer for <strong>Grand Theft Auto VI</strong> on Windows.</p>
-  <p><strong><a href="https://github.com/RisPNG/pengboy-vi/releases/latest">Download for Windows x64</a></strong> &nbsp; / &nbsp; <a href="#install">Install</a> &nbsp; / &nbsp; <a href="#controls">Controls</a> &nbsp; / &nbsp; <a href="dev/README.md">Full guide</a></p>
+  <p><strong><a href="https://github.com/RisPNG/pengboy-vi/releases/latest">Download for Windows x64</a></strong> &nbsp; / &nbsp; <a href="#install">Install</a> &nbsp; / &nbsp; <a href="#controls">Controls</a> &nbsp; / &nbsp; <a href="docs/README.md">Full guide</a></p>
 </div>
 
 <img align="right" width="42%" src="dev/menu.png" alt="Peng Boy's story mode menu with Appearance selected, rendered in the simulator">
@@ -34,7 +34,7 @@ Choose **Normal** and **3x** under **Fun bullets** for three rounds per shot wit
 
 You need the **Xbox Series 1.0.2.1** build running on **Windows x64** with [ViceHook 0.36.0](https://github.com/0x000NULL/vicehook/releases/tag/v0.36.0). The game, runtime, and loader are separate.
 
-The same plugin runs on Tequila, Anachronic, and VODKA. For face transfer, use [Tequila 1.0.0 with its renderer patch](dev/README.md#tequila), [patched Anachronic 1.0.2 or 1.0.3](dev/README.md#anachronic), or VODKA 0.9.0 or 0.9.1. The patches for Tequila 1.0.0 and Anachronic 1.0.3 also let you toggle **Remove vignette** while playing. The installer leaves your renderer in place.
+The same plugin runs on Tequila, Anachronic, and VODKA. For face transfer, use [Tequila 1.0.0 with its renderer patch](docs/README.md#tequila), [patched Anachronic 1.0.2 or 1.0.3](docs/README.md#anachronic), or VODKA 0.9.0 or 0.9.1. The patches for Tequila 1.0.0 and Anachronic 1.0.3 also let you toggle **Remove vignette** while playing. The installer leaves your renderer in place.
 
 1. Make a separate manual save and close the game.
 2. Download the **PengBoy-...-win64.zip** asset from the [latest release](https://github.com/RisPNG/pengboy-vi/releases/latest) and extract it to a temporary folder.
@@ -47,7 +47,7 @@ The same plugin runs on Tequila, Anachronic, and VODKA. For face transfer, use [
 
 Start the game as usual, load story mode, and tap <kbd>F2</kbd>. If the menu is off screen, hold <kbd>F2</kbd> to bring it back to the top left.
 
-**Prefer to install manually?** Copy `mods\PengBoy.asi` and the entire `mods\PengBoy` folder into your runtime's `mods` folder. Keep the icons, prompts, and licenses together. On Tequila, also copy the [key profile](dev/README.md#tequila) for F2, F3, and F4.
+**Prefer to install manually?** Copy `mods\PengBoy.asi` and the entire `mods\PengBoy` folder into your runtime's `mods` folder. Keep the icons, prompts, and licenses together. On Tequila, also copy the [key profile](docs/README.md#tequila) for F2, F3, and F4.
 
 ## Controls
 
@@ -66,13 +66,13 @@ The game keeps running while the menu is open. The keyboard and mouse control Pe
 
 **Peng Boy** stores your locks, looks, shortcuts, and saved locations in `mods\PengBoy\profile.ini`. The same profile applies across saves and restarts. **Settings > Reset all effects** releases the locks and keeps your saved looks and shortcuts.
 
-In **Money**, set a [target amount](dev/README.md#money) for each character's **Wallet** or for shared **BuckMe** checking. **Set balance** applies it once. **Restore on load** applies it when you load a save and lets you spend normally. **Hold exact balance** returns the balance to your target after purchases and earnings. A lower target takes money out.
+In **Money**, set a [target amount](docs/README.md#money) for each character's **Wallet** or for shared **BuckMe** checking. **Set balance** applies it once. **Restore on load** applies it when you load a save and lets you spend normally. **Hold exact balance** returns the balance to your target after purchases and earnings. A lower target takes money out.
 
 **The game** can save changes to skills, workout windows, sleep, nutrition, money, inventory, wardrobe ownership, vehicle mod unlocks, and map discovery. Resetting the trainer cannot undo those changes. Keep your earlier save, especially before removing items or unlocking the wardrobe.
 
 To update, run the installer again with the game closed. It keeps your profile and backs up replaced files. To disable Peng Boy, rename `mods\PengBoy.asi` to `PengBoy.asi.disabled` while the game is closed.
 
-See the [full guide](dev/README.md) for [appearance locks](dev/README.md#appearance), [mission settings](dev/README.md#wanted-level-and-missions), [troubleshooting](dev/README.md#troubleshooting), and [building from source](dev/README.md#build-and-test).
+See the [full guide](docs/README.md) for [appearance locks](docs/README.md#appearance), [mission settings](docs/README.md#wanted-level-and-missions), [troubleshooting](docs/README.md#troubleshooting), and [building from source](docs/README.md#build-and-test).
 
 ## Credits and license
 
@@ -80,4 +80,4 @@ Thanks to [ViceHook](https://github.com/0x000NULL/vicehook), [worldsmith by worl
 
 Peng Boy is an unofficial trainer. The Grand Theft Auto VI logos, Coquette illustration, HUD artwork, and map icons belong to Rockstar Games. The keyboard and mouse prompts come from [Xelu's set](https://thoseawesomeguys.com/prompts/).
 
-The complete trainer is licensed under [GPLv3](LICENSE). RisPNG's original contributions are also available under [0BSD](licenses/0BSD.txt). The [third-party notices](licenses/SOURCES.md) explain which material keeps its own license.
+The complete trainer is licensed under [GPLv3](LICENSE). RisPNG's original contributions are also available under [0BSD](licenses/0BSD.txt). The [third-party notices](THIRD-PARTY-NOTICES) explain which material keeps its own license.

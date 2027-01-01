@@ -30,7 +30,7 @@ try {
 if ($loaderHash -ne '89F57942E101234732946901A0F1A494D11836335D24A78BF91E06B7D124819A') {
     throw 'This package targets the ViceHook 0.36.0 Windows x64 release. Verify the loader version before installing.'
 }
-foreach ($path in 'PengBoy.asi', 'PengBoy\README.md', 'PengBoy\LICENSE', 'PengBoy\dev\README.md', 'PengBoy\assets\hud\title.png', 'PengBoy\assets\hud\coast.png', 'PengBoy\assets\prompts\F2.png') {
+foreach ($path in 'PengBoy.asi', 'PengBoy\README.md', 'PengBoy\LICENSE', 'PengBoy\docs\README.md', 'PengBoy\THIRD-PARTY-NOTICES', 'PengBoy\assets\hud\title.png', 'PengBoy\assets\hud\coast.png', 'PengBoy\assets\prompts\F2.png') {
     if (!(Test-Path -LiteralPath (Join-Path $inputFiles $path) -PathType Leaf)) {
         throw 'Extract the complete trainer ZIP before running this script.'
     }
@@ -42,7 +42,7 @@ if (Get-Process -Name 'tequila','tequila-native','vodka','larp','game_scarlett_m
     throw 'Save and close the game before installing.'
 }
 $upgrade = Test-Path -LiteralPath $legacy -PathType Leaf
-$payload = @(Get-Item -LiteralPath $source, (Join-Path $trainer 'README.md'), (Join-Path $trainer 'LICENSE'))
+$payload = @(Get-Item -LiteralPath $source, (Join-Path $trainer 'README.md'), (Join-Path $trainer 'LICENSE'), (Join-Path $trainer 'THIRD-PARTY-NOTICES'), (Join-Path $trainer 'docs/README.md'))
 $payload += Get-ChildItem -LiteralPath (Join-Path $trainer 'dev') -File | Where-Object { $_.Extension -in '.md', '.png', '.patch' }
 $payload += Get-ChildItem -LiteralPath (Join-Path $trainer 'licenses') -File
 $payload += Get-ChildItem -LiteralPath (Join-Path $trainer 'assets') -Recurse -Filter '*.png' -File

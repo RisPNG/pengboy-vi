@@ -242,7 +242,7 @@ For a [bug report](https://github.com/RisPNG/pengboy-vi/issues), include the ver
 
 Use the same `PengBoy.asi` with [Tequila 1.0.0](https://github.com/recompdev/tequila/releases/tag/v1.0.0). The installer reserves F2, F3, and F4 by copying `mods\compat\pengboy\profile.ini` from the ZIP into the Tequila directory. For a manual installation, place that file at `mods\compat\pengboy\profile.ini` relative to the main `tequila.exe`, or at `bin\mods\compat\pengboy\profile.ini` when the main executable is in `bin`. Keep your personal settings in `mods\PengBoy\profile.ini` beside ViceHook.
 
-The stock renderer can load the menu. Face transfer and live vignette control need the two exports in [the Tequila 1.0.0 patch](tequila-1.0.0.patch). If you already use `1.0.0+pengboy.1`, keep your renderer. To build it yourself, start with the matching source and the upstream Windows build prerequisites. Place the patch beside the `native` directory and run these commands from inside `native` using the Rust toolchain specified in `rust-toolchain.toml`.
+The stock renderer can load the menu. Face transfer and live vignette control need the two exports in [the Tequila 1.0.0 patch](../dev/tequila-1.0.0.patch). If you already use `1.0.0+pengboy.1`, keep your renderer. To build it yourself, start with the matching source and the upstream Windows build prerequisites. Place the patch beside the `native` directory and run these commands from inside `native` using the Rust toolchain specified in `rust-toolchain.toml`.
 
 ```powershell
 git apply --check ../tequila-1.0.0.patch
@@ -262,8 +262,8 @@ The updated 1.0.3 renderer exports `hustler_suppress_vignette_v1`. The renderer 
 
 | Anachronic source | Matching patch |
 | --- | --- |
-| [1.0.3](https://git.gtahub.st/LITH/anachronic/releases/tag/v1.0.3) | [anachronic-1.0.3.patch](anachronic-1.0.3.patch) |
-| [1.0.2](https://git.gtahub.st/LITH/anachronic/releases/tag/v1.0.2) | [anachronic-1.0.2.patch](anachronic-1.0.2.patch) |
+| [1.0.3](https://git.gtahub.st/LITH/anachronic/releases/tag/v1.0.3) | [anachronic-1.0.3.patch](../dev/anachronic-1.0.3.patch) |
+| [1.0.2](https://git.gtahub.st/LITH/anachronic/releases/tag/v1.0.2) | [anachronic-1.0.2.patch](../dev/anachronic-1.0.2.patch) |
 
 Extract the source archive for your version and put the matching patch beside the `game` directory. Run the commands below from that directory with its bundled dependencies, Visual Studio C++ tools, and the Rust toolchain in `rust-toolchain.toml`. Set `$version` to match your source. Apply the patch once to clean source.
 
